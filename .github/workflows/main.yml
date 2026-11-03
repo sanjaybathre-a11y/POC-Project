@@ -1,0 +1,85 @@
+
+name: Build After Two Approvals
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  approval-check:
+    name: Check PR Approvals
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Approval Count
+        id: approvals
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        shell: bash
+        run: |
+          echo "Checking PR approvals..."
+
+          REVIEWS=$(gh api \
+            --paginate \
+            "repos/$REPO/pulls/$PR_NUMBER/reviews" \
+            --jq 'flatten | group_by(.user.login) |
+              map(max_by(.submitted_at)) |
+              map(select(.state == "APPROVED"))')
+
+          APPROVAL_COUNT=$(echo "$REVIEWS" | jq \
+            --arg author "$PR_AUTHOR" \
+            '[.[] | select(.user.login != $author)] | length')
+
+          echo "Total approvals: $APPROVAL_COUNT"
+
+          if [ "$APPROVAL_COUNT" -ge 2 ]; then
+            echo "approved=true" >> "$GITHUB_OUTPUT"
+            echo "Two or more approvals received."
+          else
+            echo "approved=false" >> "$GITHUB_OUTPUT"
+            echo "Waiting for two approvals."
+          fi
+
+      - name: Checkout PR Code
+        if: steps.approvals.outputs.approved == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup .NET
+        if: steps.approvals.outputs.approved == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Restore Dependencies
+        if: steps.approvals.outputs.approved == 'true'
+        run: dotnet restore YourSolution.sln
+
+      - name: Build Solution
+        if: steps.approvals.outputs.approved == 'true'
+        run: |
+          dotnet build YourSolution.sln \
+            --configuration Release \
+            --no-restore
+
+      - name: Run Unit Tests
+        if: steps.approvals.outputs.approved == 'true'
+        run: |
+          dotnet test YourSolution.sln \
+            --configuration Release \
+            --no-build \
+            --logger "trx;LogFileName=test-results.trx"
+
+      - name: Build Skipped
+        if: steps.approvals.outputs.approved != 'true'
+        run: echo "Build skipped. Waiting for two reviewer approvals."
