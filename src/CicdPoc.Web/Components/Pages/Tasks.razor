@@ -1,7 +1,7 @@
 @page "/tasks"
 @rendermode InteractiveServer
 @using CicdPoc.Core
-@inject TaskService Tasks
+@inject TaskService TaskSvc
 
 <PageTitle>Tasks</PageTitle>
 
@@ -43,6 +43,11 @@ else
             </li>
         }
     </ul>
+
+    @if (items.Any(t => t.IsDone))
+    {
+        <button class="btn btn-sm btn-outline-secondary mt-3" @onclick="ClearCompleted">Clear completed</button>
+    }
 }
 
 @code {
@@ -56,7 +61,7 @@ else
     {
         try
         {
-            Tasks.Add(newTitle);
+            TaskSvc.Add(newTitle);
             newTitle = null;
             error = null;
         }
@@ -70,15 +75,21 @@ else
 
     private void Complete(int id)
     {
-        Tasks.Complete(id);
+        TaskSvc.Complete(id);
         Refresh();
     }
 
     private void Remove(int id)
     {
-        Tasks.Remove(id);
+        TaskSvc.Remove(id);
         Refresh();
     }
 
-    private void Refresh() => items = Tasks.GetAll();
+    private void ClearCompleted()
+    {
+        TaskSvc.ClearCompleted();
+        Refresh();
+    }
+
+    private void Refresh() => items = TaskSvc.GetAll();
 }
