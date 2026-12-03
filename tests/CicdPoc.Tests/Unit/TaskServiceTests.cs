@@ -89,6 +89,30 @@ public class TaskServiceTests
     }
 
     [Fact]
+    public void ClearCompleted_RemovesOnlyDoneTasks()
+    {
+        var service = new TaskService();
+        var done = service.Add("Done");
+        service.Add("Still open");
+        service.Complete(done.Id);
+
+        var removed = service.ClearCompleted();
+
+        Assert.Equal(1, removed);
+        Assert.Equal("Still open", service.GetAll().Single().Title);
+    }
+
+    [Fact]
+    public void ClearCompleted_WithNothingDone_RemovesNothing()
+    {
+        var service = new TaskService();
+        service.Add("Open");
+
+        Assert.Equal(0, service.ClearCompleted());
+        Assert.Single(service.GetAll());
+    }
+
+    [Fact]
     public void GetAll_ReturnsSnapshotThatLaterChangesDoNotAffect()
     {
         var service = new TaskService();
