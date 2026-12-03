@@ -1,0 +1,26 @@
+﻿@page "/"
+@using CicdPoc.Core
+@inject BuildInfo Build
+
+<PageTitle>CI/CD POC</PageTitle>
+
+<h1>CI/CD POC</h1>
+
+<p>
+    A small .NET 10 Blazor app used to prove the develop &rarr; main branching flow and the
+    build-once, deploy-many pipeline.
+</p>
+
+<h2>This build</h2>
+<table class="table table-sm w-auto">
+    <tbody>
+        <tr><th scope="row">Version</th><td id="build-version">@Build.Version</td></tr>
+        <tr><th scope="row">Commit</th><td id="build-commit">@Build.Commit</td></tr>
+        <tr><th scope="row">Environment</th><td id="build-environment">@Build.Environment</td></tr>
+    </tbody>
+</table>
+
+<p>
+    The same version and commit appear in DEV, QA, STAGING and PROD, because one artifact is promoted
+    through every environment.
+</p>

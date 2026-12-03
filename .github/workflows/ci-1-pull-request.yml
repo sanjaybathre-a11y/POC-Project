@@ -1,0 +1,134 @@
+name: CI 1 - Pull request
+
+# Slide 7, step 5: CI #1 runs on the pull request (feature -> develop).
+# Build + unit tests with coverage, quality + security scans, and branch hygiene.
+# Reviewers are requested once these are green (step 6).
+
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ci1-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Minimum line coverage on CicdPoc.Core for the PR to pass (percent).
+  MIN_COVERAGE: 80
+
+jobs:
+  pr-hygiene:
+    name: PR hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Branch name follows convention
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          # feature/<work-item>-short-desc  (also bugfix/ and hotfix/)
+          if [[ ! "$HEAD_REF" =~ ^(feature|bugfix|hotfix)/[A-Za-z0-9]+-[a-z0-9-]+$ ]]; then
+            echo "::error::Branch '$HEAD_REF' must look like feature/<work-item>-short-desc (also bugfix/ or hotfix/), e.g. feature/101-add-tasks-page"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pull request size (aim for under 400 changed lines)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed="$(git diff --numstat "origin/${BASE_REF}...HEAD" | awk '{a+=$1+$2} END{print a+0}')"
+          echo "Changed lines: $changed"
+          if [ "$changed" -gt 400 ]; then
+            echo "::warning::This PR changes $changed lines. Small PRs (under 400 lines) are easier to review."
+          fi
+          echo "Changed lines: **$changed** (target: under 400)" >> "$GITHUB_STEP_SUMMARY"
+
+  build-and-test:
+    name: Build and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Unit tests with coverage
+        run: >
+          dotnet test --no-build -c Release
+          --filter "Category=Unit"
+          --settings tests/coverage.runsettings
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults
+          --logger "trx;LogFileName=unit-tests.trx"
+
+      - name: Coverage report
+        run: |
+          dotnet tool install --global dotnet-reportgenerator-globaltool
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          reportgenerator \
+            -reports:"TestResults/**/coverage.cobertura.xml" \
+            -targetdir:coverage \
+            -reporttypes:"MarkdownSummaryGithub;Cobertura"
+          cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce minimum coverage
+        run: |
+          rate="$(grep -oP 'line-rate="\K[0-9.]+' coverage/Cobertura.xml | head -1)"
+          pct="$(awk -v r="$rate" 'BEGIN{printf "%.1f", r*100}')"
+          echo "Line coverage: ${pct}% (minimum ${MIN_COVERAGE}%)"
+          awk -v p="$pct" -v m="$MIN_COVERAGE" 'BEGIN{exit !(p+0 >= m+0)}' \
+            || { echo "::error::Line coverage ${pct}% is below the ${MIN_COVERAGE}% minimum"; exit 1; }
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci1-test-and-coverage
+          path: |
+            TestResults/**/*.trx
+            coverage/
+          if-no-files-found: warn
+
+  quality-and-security:
+    name: Quality and security scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Vulnerable NuGet packages (blocking)
+        run: |
+          dotnet list package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::Vulnerable packages found. See the log above."
+            exit 1
+          fi
+
+      - name: Code style (advisory)
+        # Advisory until the team settles which checks block a merge (deck: Decision 3).
+        continue-on-error: true
+        run: dotnet format --verify-no-changes --no-restore --severity warn
+
+  # CodeQL (static analysis) runs from codeql.yml on the same pull request.

@@ -1,0 +1,235 @@
+name: CI 2 + CD - develop
+
+# Slide 7, steps 8-11.
+#   CI #2  runs on every merge to develop: build, FULL test suite, one versioned image, published to the registry.
+#   CD     promotes that one image (by digest) through DEV -> QA -> STAGING -> PROD. Nothing is rebuilt.
+#
+# Human sign-offs are GitHub Environment "required reviewers" (see README, one-time setup):
+#   staging     -> QA lead sign-off
+#   production  -> Release manager sign-off. The same approval covers merging develop -> main.
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# One run at a time so promotions to main always happen in order.
+concurrency:
+  group: develop-pipeline
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  # ---------------------------------------------------------------- CI #2
+  ci2-build-publish:
+    name: CI 2 - build, test, publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image: ${{ steps.version.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Compute version and image name
+        id: version
+        run: |
+          version="1.0.${GITHUB_RUN_NUMBER}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Full test suite (unit + integration)
+        run: >
+          dotnet test --no-build -c Release
+          --results-directory ./TestResults
+          --logger "trx;LogFileName=full-suite.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci2-test-results
+          path: TestResults/**/*.trx
+          if-no-files-found: warn
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish the versioned image (built once)
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ steps.version.outputs.short_sha }}
+          # Links the package to this repository so the CD jobs can pull it with GITHUB_TOKEN.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          tags: |
+            ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
+            ${{ steps.version.outputs.image }}:sha-${{ steps.version.outputs.short_sha }}
+
+      - name: Summary
+        run: |
+          {
+            echo "### CI 2 published"
+            echo "- Version: \`${{ steps.version.outputs.version }}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Image: \`${{ steps.version.outputs.image }}@${{ steps.push.outputs.digest }}\`"
+            echo ""
+            echo "This exact image is promoted through every environment."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------- CD
+  cd-dev:
+    name: CD - DEV (smoke tests)
+    needs: ci2-build-publish
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/deploy-and-check
+        with:
+          image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
+          environment-name: DEV
+          version: ${{ needs.ci2-build-publish.outputs.version }}
+          check-script: smoke-test.sh
+
+  cd-qa:
+    name: CD - QA (integration tests)
+    needs: [ci2-build-publish, cd-dev]
+    runs-on: ubuntu-latest
+    environment: qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/deploy-and-check
+        with:
+          image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
+          environment-name: QA
+          version: ${{ needs.ci2-build-publish.outputs.version }}
+          check-script: integration-test.sh
+
+  cd-staging:
+    name: CD - STAGING (final checks, UAT)
+    needs: [ci2-build-publish, cd-qa]
+    runs-on: ubuntu-latest
+    # QA lead sign-off: configure required reviewers on the "staging" environment.
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/deploy-and-check
+        with:
+          image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
+          environment-name: STAGING
+          version: ${{ needs.ci2-build-publish.outputs.version }}
+          check-script: integration-test.sh
+
+  cd-production:
+    name: CD - merge to main (no rebuild) and PROD
+    needs: [ci2-build-publish, cd-staging]
+    runs-on: ubuntu-latest
+    # Release manager sign-off: configure required reviewers on the "production" environment.
+    environment: production
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # If main is protected, add a PROMOTE_TOKEN secret (see README); otherwise GITHUB_TOKEN is used.
+          token: ${{ secrets.PROMOTE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Promote the tested commit to main (fast-forward, no rebuild)
+        env:
+          TESTED_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
+            git fetch origin main
+            if ! git merge-base --is-ancestor origin/main "$TESTED_SHA"; then
+              echo "::error::main has commits that are not in the tested commit; it cannot be fast-forwarded. Merge main into develop first."
+              exit 1
+            fi
+          fi
+
+          # Same commit, same bytes: main now points at exactly what was tested on develop.
+          git push origin "${TESTED_SHA}:refs/heads/main"
+
+      - name: Tag the release
+        env:
+          VERSION: ${{ needs.ci2-build-publish.outputs.version }}
+          TESTED_SHA: ${{ github.sha }}
+        run: |
+          git tag -a "v${VERSION}" "$TESTED_SHA" -m "Release ${VERSION}"
+          git push origin "v${VERSION}"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/deploy-and-check
+        with:
+          image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
+          environment-name: PROD
+          version: ${{ needs.ci2-build-publish.outputs.version }}
+          check-script: health-check.sh
+
+      - name: Summary
+        run: |
+          {
+            echo "### Released ${{ needs.ci2-build-publish.outputs.version }}"
+            echo "- main fast-forwarded to \`${GITHUB_SHA}\` (no rebuild)"
+            echo "- Tag: \`v${{ needs.ci2-build-publish.outputs.version }}\`"
+            echo "- Monitor PROD; to roll back, re-run the deploy of a previous version's image."
+          } >> "$GITHUB_STEP_SUMMARY"

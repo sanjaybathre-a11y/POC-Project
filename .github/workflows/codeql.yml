@@ -1,0 +1,33 @@
+name: CodeQL
+
+# Static security analysis. Part of the "quality + security scans" in slide 7, step 5.
+# Note: on private repositories CodeQL needs GitHub Advanced Security. If that is not
+# available, disable this workflow; it is not referenced by any other workflow.
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  schedule:
+    - cron: "27 3 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (csharp)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: csharp
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:csharp

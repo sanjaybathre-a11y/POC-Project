@@ -1,0 +1,64 @@
+name: Deploy to environment and run checks
+description: >
+  Simulated deployment for the POC. Starts the already-built container image on the runner
+  with DEPLOY_ENVIRONMENT set, then runs one of the scripts in /scripts against it.
+  Swap the "Start container" step for a real deploy (Azure Web App, AKS, ...) later;
+  the promoted image and the checks stay the same.
+
+inputs:
+  image:
+    description: Image reference to deploy, including digest (registry/name@sha256:...)
+    required: true
+  environment-name:
+    description: Value for DEPLOY_ENVIRONMENT (DEV, QA, STAGING, PROD)
+    required: true
+  version:
+    description: Version the running app must report
+    required: true
+  check-script:
+    description: Script in /scripts to run after deploy (smoke-test.sh, integration-test.sh, health-check.sh)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Start container
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        ENV_NAME: ${{ inputs.environment-name }}
+      run: |
+        docker run -d --name poc-app -p 8080:8080 -e DEPLOY_ENVIRONMENT="$ENV_NAME" "$IMAGE"
+
+    - name: Wait until the app responds
+      shell: bash
+      run: |
+        for i in $(seq 1 30); do
+          if curl -fsS --max-time 2 http://localhost:8080/health >/dev/null 2>&1; then
+            echo "App is up after ${i}s"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::App did not become healthy within 30 seconds"
+        docker logs poc-app || true
+        exit 1
+
+    - name: Run checks
+      shell: bash
+      env:
+        CHECK_SCRIPT: ${{ inputs.check-script }}
+        VERSION: ${{ inputs.version }}
+        ENV_NAME: ${{ inputs.environment-name }}
+      run: |
+        bash "${GITHUB_WORKSPACE}/scripts/${CHECK_SCRIPT}" http://localhost:8080 "$VERSION" "$ENV_NAME"
+
+    - name: Show container logs on failure
+      if: failure()
+      shell: bash
+      run: docker logs poc-app || true
+
+    - name: Stop container
+      if: always()
+      shell: bash
+      run: docker rm -f poc-app || true
