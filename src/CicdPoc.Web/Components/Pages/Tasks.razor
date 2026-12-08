@@ -43,6 +43,11 @@ else
             </li>
         }
     </ul>
+
+    @if (items.Any(t => t.IsDone))
+    {
+        <button class="btn btn-sm btn-outline-secondary mt-3" @onclick="ClearCompleted">Clear completed</button>
+    }
 }
 
 @code {
@@ -77,6 +82,12 @@ else
     private void Remove(int id)
     {
         TaskSvc.Remove(id);
+        Refresh();
+    }
+
+    private void ClearCompleted()
+    {
+        TaskSvc.ClearCompleted();
         Refresh();
     }
 

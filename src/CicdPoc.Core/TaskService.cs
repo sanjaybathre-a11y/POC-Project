@@ -59,6 +59,15 @@ public sealed class TaskService
         }
     }
 
+    /// <summary>Removes every completed task and returns how many were removed.</summary>
+    public int ClearCompleted()
+    {
+        lock (_gate)
+        {
+            return _items.RemoveAll(t => t.IsDone);
+        }
+    }
+
     /// <summary>Removes a task. Returns false if the id is unknown.</summary>
     public bool Remove(int id)
     {
