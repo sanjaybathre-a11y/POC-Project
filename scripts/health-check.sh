@@ -23,4 +23,9 @@ if [ -n "$EXPECTED_ENV" ]; then
   [ "$(echo "$version_json" | jq -r '.environment')" = "$EXPECTED_ENV" ] || fail "unexpected environment"
 fi
 
+config_json="$(curl -fsS --max-time 10 "$BASE_URL/api/config/status")" || fail "/api/config/status unreachable"
+echo "$config_json"
+[ "$(echo "$config_json" | jq -r '.postgresConfigured')" = "true" ] || fail "Postgres connection string was not injected"
+[ "$(echo "$config_json" | jq -r '.oktaConfigured')" = "true" ] || fail "Okta settings were not injected"
+
 echo "HEALTH OK"

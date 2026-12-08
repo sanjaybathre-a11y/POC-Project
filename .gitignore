@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local secret files: never commit real secrets. Use `dotnet user-secrets` or Key Vault.
+appsettings.Local.json
+*.secrets.json
+secrets.json

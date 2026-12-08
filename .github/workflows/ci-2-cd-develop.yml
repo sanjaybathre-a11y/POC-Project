@@ -4,6 +4,10 @@ name: CI 2 + CD - develop
 #   CI #2  runs on every merge to develop: build, FULL test suite, one versioned image, published to the registry.
 #   CD     promotes that one image (by digest) through DEV -> QA -> STAGING -> PROD. Nothing is rebuilt.
 #
+# Secrets (Postgres connection string, Okta client id/secret) are NOT in the image or the repository.
+# Each CD stage reads them from that environment's Azure Key Vault (variable KEYVAULT_NAME on the GitHub
+# Environment) and injects them as environment variables when the container starts. See docs/CONFIGURATION.md.
+#
 # Human sign-offs are GitHub Environment "required reviewers" (see README, one-time setup):
 #   staging     -> QA lead sign-off
 #   production  -> Release manager sign-off. The same approval covers merging develop -> main.
@@ -117,6 +121,10 @@ jobs:
     needs: ci2-build-publish
     runs-on: ubuntu-latest
     environment: dev
+    permissions:
+      contents: read
+      packages: read
+      id-token: write   # OIDC login to Azure (no stored credentials)
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -124,6 +132,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/load-secrets
+        with:
+          keyvault-name: ${{ vars.KEYVAULT_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: ./.github/actions/deploy-and-check
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
@@ -136,6 +150,10 @@ jobs:
     needs: [ci2-build-publish, cd-dev]
     runs-on: ubuntu-latest
     environment: qa
+    permissions:
+      contents: read
+      packages: read
+      id-token: write   # OIDC login to Azure (no stored credentials)
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -143,6 +161,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/load-secrets
+        with:
+          keyvault-name: ${{ vars.KEYVAULT_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: ./.github/actions/deploy-and-check
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
@@ -156,6 +180,10 @@ jobs:
     runs-on: ubuntu-latest
     # QA lead sign-off: configure required reviewers on the "staging" environment.
     environment: staging
+    permissions:
+      contents: read
+      packages: read
+      id-token: write   # OIDC login to Azure (no stored credentials)
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -163,6 +191,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/load-secrets
+        with:
+          keyvault-name: ${{ vars.KEYVAULT_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: ./.github/actions/deploy-and-check
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
@@ -179,12 +213,21 @@ jobs:
     permissions:
       contents: write
       packages: read
+      id-token: write   # OIDC login to Azure (no stored credentials)
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           # If main is protected, add a PROMOTE_TOKEN secret (see README); otherwise GITHUB_TOKEN is used.
           token: ${{ secrets.PROMOTE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      # Fail fast: make sure PROD's secrets are available BEFORE main is promoted.
+      - uses: ./.github/actions/load-secrets
+        with:
+          keyvault-name: ${{ vars.KEYVAULT_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Promote the tested commit to main (fast-forward, no rebuild)
         env:

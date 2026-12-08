@@ -28,7 +28,15 @@ runs:
         IMAGE: ${{ inputs.image }}
         ENV_NAME: ${{ inputs.environment-name }}
       run: |
-        docker run -d --name poc-app -p 8080:8080 -e DEPLOY_ENVIRONMENT="$ENV_NAME" "$IMAGE"
+        # The secret variables were set by the load-secrets action earlier in the job. "-e NAME" without a
+        # value copies it from this step's environment, so no secret appears on the command line.
+        docker run -d --name poc-app -p 8080:8080 \
+          -e DEPLOY_ENVIRONMENT="$ENV_NAME" \
+          -e ConnectionStrings__Postgres \
+          -e Okta__Domain \
+          -e Okta__ClientId \
+          -e Okta__ClientSecret \
+          "$IMAGE"
 
     - name: Wait until the app responds
       shell: bash

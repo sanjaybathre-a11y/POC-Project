@@ -1,6 +1,7 @@
 using CicdPoc.Core;
 using CicdPoc.Web.Api;
 using CicdPoc.Web.Components;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,6 +10,10 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<TaskService>();
+
+// Settings come from the appsettings.json template. Real values are injected at deploy time
+// (environment variables sourced from Azure Key Vault), which override the placeholders.
+builder.Services.Configure<OktaSettings>(builder.Configuration.GetSection(OktaSettings.SectionName));
 
 // DEPLOY_ENVIRONMENT (DEV / QA / STAGING / PROD) is set by the CD stage at run time.
 // The binary and container image are identical in every environment.
@@ -31,6 +36,9 @@ app.MapStaticAssets();
 
 app.MapHealthChecks("/health");
 app.MapGet("/api/version", (BuildInfo info) => info);
+// Reports only whether secrets are configured (true/false). It never returns the values.
+app.MapGet("/api/config/status", (IConfiguration configuration, IOptions<OktaSettings> okta) =>
+    ConfigStatus.From(configuration.GetConnectionString("Postgres"), okta.Value));
 app.MapGet("/api/tasks", (TaskService tasks) => tasks.GetAll());
 app.MapPost("/api/tasks", (CreateTaskRequest request, TaskService tasks) =>
 {
