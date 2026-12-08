@@ -51,7 +51,7 @@ stage's script asserts the version it expects, so promotion of one artifact is v
 |---|---|
 | CI #1 | branch name convention, build, unit tests, **line coverage ≥ 80 %** on `CicdPoc.Core`, no vulnerable NuGet packages. Advisory: code style, PR size. |
 | CI #2 | build, **full** suite (unit + in-memory integration tests) |
-| DEV | `scripts/smoke-test.sh` |
+| DEV | `scripts/smoke-test.sh` (includes: secrets were injected, not placeholders) |
 | QA / STAGING | `scripts/integration-test.sh` |
 | PROD | `scripts/health-check.sh` (read-only) |
 
@@ -65,10 +65,23 @@ src/CicdPoc.Core/      task logic + BuildInfo (plain class library)
 src/CicdPoc.Web/       Blazor Web App (interactive server): Home, Tasks, Counter; /health, /api/version, /api/tasks
 tests/CicdPoc.Tests/   xUnit: Unit/ (CI #1 + CI #2) and Integration/ (CI #2 only, in-memory web app)
 scripts/               smoke / integration / health checks, and setup-repo.sh
+docs/CONFIGURATION.md  secrets and settings: Azure Key Vault, OIDC, the settings template
 .github/workflows/     ci-1-pull-request.yml, ci-2-cd-develop.yml, codeql.yml
-.github/actions/       deploy-and-check (reusable deploy + check step)
+.github/actions/       deploy-and-check (deploy + check) and load-secrets (Azure Key Vault -> env vars)
 Dockerfile             the one image that is promoted through every environment
 ```
+
+## Configuration and secrets
+
+The app needs a **Postgres connection string** and an **Okta client id/secret**. None of these are in the repository or the image:
+
+- `appsettings.json` is a **template** with placeholders such as `__OKTA_CLIENT_SECRET__`.
+- The real values live in **Azure Key Vault** (one vault per environment).
+- Each CD stage reads them (OIDC login, no stored credentials) and injects them as environment variables, which override the template.
+- `appsettings.Development.json` holds **dummy** values for local runs only, and is excluded from the image.
+- `GET /api/config/status` returns only `true/false` per secret group; every CD stage asserts it.
+
+Full setup, secret names and the Azure steps: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Run locally
 
