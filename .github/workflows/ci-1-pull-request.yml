@@ -131,4 +131,32 @@ jobs:
         continue-on-error: true
         run: dotnet format --verify-no-changes --no-restore --severity warn
 
+  script-checks:
+    name: Script and mock checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ShellCheck (advisory)
+        continue-on-error: true
+        run: shellcheck scripts/*.sh
+
+      - name: Every mock Key Vault is complete and loadable
+        run: |
+          for env in dev qa staging prod; do
+            echo "== keyvault-${env}.json"
+            GITHUB_ENV="$(mktemp)" GITHUB_STEP_SUMMARY=/dev/null \
+              bash scripts/load-secrets.sh mock "deploy/mock-azure/keyvault-${env}.json"
+          done
+
+      - name: Mock deploy writes a manifest that contains no secret values
+        run: |
+          out="$(mktemp -d)"
+          GITHUB_STEP_SUMMARY=/dev/null bash scripts/mock-azure-deploy.sh PROD ghcr.io/example/app@sha256:0000 1.0.0 "$out"
+          jq -e '.mock == true and .environment == "PROD"' "$out/deployment-prod.json"
+          if grep -rqE "not-real|okta-client-id" "$out"; then
+            echo "::error::A secret value leaked into the deployment manifest"
+            exit 1
+          fi
+
   # CodeQL (static analysis) runs from codeql.yml on the same pull request.
