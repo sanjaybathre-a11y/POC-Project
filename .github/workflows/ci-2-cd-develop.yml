@@ -95,6 +95,10 @@ jobs:
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             COMMIT=${{ steps.version.outputs.short_sha }}
+          # Supply-chain attestations stored with the image in the registry:
+          # build provenance (how and from what it was built) and a software bill of materials.
+          provenance: mode=max
+          sbom: true
           # Links the package to this repository so the CD jobs can pull it with GITHUB_TOKEN.
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -103,6 +107,44 @@ jobs:
           tags: |
             ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
             ${{ steps.version.outputs.image }}:sha-${{ steps.version.outputs.short_sha }}
+
+      # Image scan. Reports HIGH and CRITICAL findings that have a fix; the pipeline stops on CRITICAL ones.
+      # The image is already in the registry at this point, but it is not promoted unless this passes.
+      # Tighten or relax the gate with BLOCK_ON.
+      - name: Image vulnerability scan (Trivy)
+        env:
+          IMAGE_REF: ${{ steps.version.outputs.image }}@${{ steps.push.outputs.digest }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          BLOCK_ON: CRITICAL
+        run: |
+          mkdir -p security-reports
+          trivy() { docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD -v "$PWD/security-reports:/out" aquasec/trivy:latest "$@"; }
+
+          # 1. Full report for people (never fails the build)
+          trivy image --ignore-unfixed --severity HIGH,CRITICAL --format table --output /out/image-scan.txt "$IMAGE_REF"
+
+          # 2. Software bill of materials (CycloneDX) as a downloadable file
+          trivy image --format cyclonedx --output /out/sbom.cdx.json "$IMAGE_REF"
+
+          {
+            echo "### Image scan (Trivy): HIGH and CRITICAL with a fix available"
+            echo '```'
+            head -n 60 security-reports/image-scan.txt
+            echo '```'
+            echo "Blocking severity: \`${BLOCK_ON}\`. Full report and SBOM are attached to the run as the \`ci2-security-reports\` artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # 3. The gate
+          trivy image --ignore-unfixed --severity "$BLOCK_ON" --exit-code 1 --quiet "$IMAGE_REF"
+
+      - name: Upload scan report and SBOM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci2-security-reports
+          path: security-reports/
+          if-no-files-found: warn
 
       - name: Summary
         run: |

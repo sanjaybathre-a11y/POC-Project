@@ -1,0 +1,52 @@
+# Keeps dependencies current and patched. Every Dependabot PR targets `develop` and goes through the
+# normal flow: CI #1, review, merge. (Dependabot alerts and security updates are switched on in the
+# repository's Settings > Code security; this file adds the scheduled version updates.)
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: "/"
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    groups:
+      microsoft-and-test-packages:
+        patterns:
+          - "Microsoft.*"
+          - "xunit*"
+          - "coverlet*"
+
+  # Workflows and the composite actions under .github/actions. Also keeps action versions current,
+  # which clears the Node runtime deprecation warnings.
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+
+  # Base images in the Dockerfile (.NET SDK and ASP.NET runtime).
+  - package-ecosystem: docker
+    directory: "/"
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps"
