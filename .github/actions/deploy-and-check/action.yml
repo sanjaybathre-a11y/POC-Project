@@ -1,9 +1,11 @@
 name: Deploy to environment and run checks
 description: >
-  Simulated deployment for the POC. Starts the already-built container image on the runner
-  with DEPLOY_ENVIRONMENT set, then runs one of the scripts in /scripts against it.
-  Swap the "Start container" step for a real deploy (Azure Web App, AKS, ...) later;
-  the promoted image and the checks stay the same.
+  Deploys the already-built container image to one environment, then runs one of the scripts in /scripts against it.
+
+  deploy-target "mock" (default): a MOCK of Azure. It prints and records what a real Azure Container Apps
+  deployment would do (manifest with Key Vault references, database migration step), then starts the image on the
+  runner so the checks run against the real app. Nothing is sent to Azure.
+  deploy-target "azure": reserved for the real deployment; not implemented yet (see docs/MOCK-AZURE.md).
 
 inputs:
   image:
@@ -18,10 +20,46 @@ inputs:
   check-script:
     description: Script in /scripts to run after deploy (smoke-test.sh, integration-test.sh, health-check.sh)
     required: true
+  deploy-target:
+    description: mock (default) or azure (not implemented yet)
+    required: false
+    default: mock
 
 runs:
   using: composite
   steps:
+    - name: Check the deploy target
+      shell: bash
+      env:
+        DEPLOY_TARGET: ${{ inputs.deploy-target }}
+      run: |
+        case "$DEPLOY_TARGET" in
+          mock) ;;
+          azure)
+            echo "::error::DEPLOY_TARGET=azure is not implemented yet. Add the real deploy step here (see docs/MOCK-AZURE.md) or set the DEPLOY_TARGET variable back to mock."
+            exit 1
+            ;;
+          *)
+            echo "::error::Unknown deploy target '$DEPLOY_TARGET' (expected mock or azure)"
+            exit 1
+            ;;
+        esac
+
+    - name: Mock Azure deployment (what a real deploy would do)
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        ENV_NAME: ${{ inputs.environment-name }}
+        VERSION: ${{ inputs.version }}
+      run: bash "${GITHUB_WORKSPACE}/scripts/mock-azure-deploy.sh" "$ENV_NAME" "$IMAGE" "$VERSION" "${RUNNER_TEMP}/mock-azure"
+
+    - name: Attach the deployment manifest
+      uses: actions/upload-artifact@v4
+      with:
+        name: deployment-${{ inputs.environment-name }}
+        path: ${{ runner.temp }}/mock-azure/
+        if-no-files-found: error
+
     - name: Start container
       shell: bash
       env:

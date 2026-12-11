@@ -4,6 +4,9 @@ name: CI 2 + CD - develop
 #   CI #2  runs on every merge to develop: build, FULL test suite, one versioned image, published to the registry.
 #   CD     promotes that one image (by digest) through DEV -> QA -> STAGING -> PROD. Nothing is rebuilt.
 #
+# MOCKED until Azure is available: the Key Vault (deploy/mock-azure/) and the Azure deployment (scripts/mock-azure-deploy.sh).
+# The pipeline, the image, the promotion and the checks are real. See docs/MOCK-AZURE.md for the switch-over.
+#
 # Secrets (Postgres connection string, Okta client id/secret) are NOT in the image or the repository.
 # Each CD stage reads them from that environment's Azure Key Vault (variable KEYVAULT_NAME on the GitHub
 # Environment) and injects them as environment variables when the container starts. See docs/CONFIGURATION.md.
@@ -134,6 +137,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: ./.github/actions/load-secrets
         with:
+          environment-name: DEV
           keyvault-name: ${{ vars.KEYVAULT_NAME }}
           azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -142,6 +146,7 @@ jobs:
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
           environment-name: DEV
+          deploy-target: ${{ vars.DEPLOY_TARGET || 'mock' }}
           version: ${{ needs.ci2-build-publish.outputs.version }}
           check-script: smoke-test.sh
 
@@ -163,6 +168,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: ./.github/actions/load-secrets
         with:
+          environment-name: QA
           keyvault-name: ${{ vars.KEYVAULT_NAME }}
           azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -171,6 +177,7 @@ jobs:
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
           environment-name: QA
+          deploy-target: ${{ vars.DEPLOY_TARGET || 'mock' }}
           version: ${{ needs.ci2-build-publish.outputs.version }}
           check-script: integration-test.sh
 
@@ -193,6 +200,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: ./.github/actions/load-secrets
         with:
+          environment-name: STAGING
           keyvault-name: ${{ vars.KEYVAULT_NAME }}
           azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -201,6 +209,7 @@ jobs:
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
           environment-name: STAGING
+          deploy-target: ${{ vars.DEPLOY_TARGET || 'mock' }}
           version: ${{ needs.ci2-build-publish.outputs.version }}
           check-script: integration-test.sh
 
@@ -224,6 +233,7 @@ jobs:
       # Fail fast: make sure PROD's secrets are available BEFORE main is promoted.
       - uses: ./.github/actions/load-secrets
         with:
+          environment-name: PROD
           keyvault-name: ${{ vars.KEYVAULT_NAME }}
           azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -247,14 +257,6 @@ jobs:
           # Same commit, same bytes: main now points at exactly what was tested on develop.
           git push origin "${TESTED_SHA}:refs/heads/main"
 
-      - name: Tag the release
-        env:
-          VERSION: ${{ needs.ci2-build-publish.outputs.version }}
-          TESTED_SHA: ${{ github.sha }}
-        run: |
-          git tag -a "v${VERSION}" "$TESTED_SHA" -m "Release ${VERSION}"
-          git push origin "v${VERSION}"
-
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -265,14 +267,67 @@ jobs:
         with:
           image: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
           environment-name: PROD
+          deploy-target: ${{ vars.DEPLOY_TARGET || 'mock' }}
           version: ${{ needs.ci2-build-publish.outputs.version }}
           check-script: health-check.sh
+
+      - name: Create the GitHub Release (only after PROD is healthy)
+        env:
+          GH_TOKEN: ${{ secrets.PROMOTE_TOKEN || secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.ci2-build-publish.outputs.version }}
+          TESTED_SHA: ${{ github.sha }}
+          IMAGE: ${{ needs.ci2-build-publish.outputs.image }}@${{ needs.ci2-build-publish.outputs.digest }}
+        run: |
+          gh release create "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TESTED_SHA" \
+            --title "v${VERSION}" \
+            --generate-notes \
+            --notes "Container image, built once and promoted through DEV, QA, STAGING and PROD: \`${IMAGE}\`"
 
       - name: Summary
         run: |
           {
             echo "### Released ${{ needs.ci2-build-publish.outputs.version }}"
             echo "- main fast-forwarded to \`${GITHUB_SHA}\` (no rebuild)"
-            echo "- Tag: \`v${{ needs.ci2-build-publish.outputs.version }}\`"
-            echo "- Monitor PROD; to roll back, re-run the deploy of a previous version's image."
+            echo "- GitHub Release: \`v${{ needs.ci2-build-publish.outputs.version }}\`"
+            echo "- To roll back: run the 'Rollback' workflow with a previous version (no rebuild)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------ summary
+  release-summary:
+    name: Promotion summary
+    needs: [ci2-build-publish, cd-dev, cd-qa, cd-staging, cd-production]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Write the promotion summary
+        env:
+          VERSION: ${{ needs.ci2-build-publish.outputs.version }}
+          DIGEST: ${{ needs.ci2-build-publish.outputs.digest }}
+          SHA: ${{ github.sha }}
+          R_CI2: ${{ needs.ci2-build-publish.result }}
+          R_DEV: ${{ needs.cd-dev.result }}
+          R_QA: ${{ needs.cd-qa.result }}
+          R_STAGING: ${{ needs.cd-staging.result }}
+          R_PROD: ${{ needs.cd-production.result }}
+        run: |
+          icon() { case "$1" in success) echo "✅ passed";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "❌ $1";; esac; }
+          short="${DIGEST:0:19}"
+          {
+            echo "## Promotion summary: v${VERSION}"
+            echo ""
+            echo "One image, built once from commit \`${SHA:0:7}\`, moved through every environment. Nothing was rebuilt."
+            echo ""
+            echo "| Stage | Result | Image digest |"
+            echo "|---|---|---|"
+            echo "| CI 2: build, full tests, publish | $(icon "$R_CI2") | \`$short\` |"
+            echo "| DEV: smoke tests | $(icon "$R_DEV") | \`$short\` |"
+            echo "| QA: integration tests | $(icon "$R_QA") | \`$short\` |"
+            echo "| STAGING: final checks (QA lead sign-off) | $(icon "$R_STAGING") | \`$short\` |"
+            echo "| PROD: merge to main and health checks (release manager sign-off) | $(icon "$R_PROD") | \`$short\` |"
+            echo ""
+            echo "Azure parts (Key Vault, deployment) are mocked. See docs/MOCK-AZURE.md."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,111 @@
+name: Rollback - redeploy a previous version
+
+# Slide 7, step 11: "Monitor, roll back".
+# Redeploys an already-published version to one environment. Nothing is rebuilt: the old image is still
+# in the registry, so a rollback is just "deploy that image again" followed by the health checks.
+#
+# Run it from the Actions tab (Run workflow). The workflow is listed there once it exists on the default
+# branch (main), which happens at the first promotion. Find versions on the Releases page or the
+# "Promotion summary" of a pipeline run. The environment's required reviewers (staging, production) still apply.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to roll back
+        required: true
+        type: choice
+        options: [dev, qa, staging, production]
+      version:
+        description: Version to redeploy, for example 1.0.12 (without the v)
+        required: true
+        type: string
+
+concurrency:
+  group: rollback-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  rollback:
+    name: Redeploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write   # OIDC login to Azure (no stored credentials)
+    steps:
+      - name: Validate the request
+        id: request
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_ENV: ${{ inputs.environment }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like 1.0.12 (digits and dots only, no leading v)"
+            exit 1
+          fi
+          case "$TARGET_ENV" in
+            dev)        name=DEV ;;
+            qa)         name=QA ;;
+            staging)    name=STAGING ;;
+            production) name=PROD ;;
+            *) echo "::error::Unknown environment '$TARGET_ENV'"; exit 1 ;;
+          esac
+          echo "env_name=$name" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Find the published image for that version
+        id: image
+        env:
+          IMAGE: ${{ steps.request.outputs.image }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! docker pull "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::error::No published image for version $VERSION ($IMAGE:$VERSION). Check the Releases page for valid versions."
+            exit 1
+          fi
+          ref="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Found $ref"
+
+      - uses: ./.github/actions/load-secrets
+        with:
+          environment-name: ${{ steps.request.outputs.env_name }}
+          keyvault-name: ${{ vars.KEYVAULT_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: ./.github/actions/deploy-and-check
+        with:
+          image: ${{ steps.image.outputs.ref }}
+          environment-name: ${{ steps.request.outputs.env_name }}
+          deploy-target: ${{ vars.DEPLOY_TARGET || 'mock' }}
+          version: ${{ inputs.version }}
+          check-script: health-check.sh
+
+      - name: Summary
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_ENV: ${{ inputs.environment }}
+          REF: ${{ steps.image.outputs.ref }}
+        run: |
+          {
+            echo "### Rolled ${TARGET_ENV} back to ${VERSION}"
+            echo "- Image: \`${REF}\` (existing image, no rebuild)"
+            echo "- Health checks passed"
+            echo "- Roll forward again by fixing on a feature branch and merging through the normal flow."
+          } >> "$GITHUB_STEP_SUMMARY"

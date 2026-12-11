@@ -97,9 +97,10 @@ No client secret and no password is stored in GitHub.
 
 ## Until Azure is set up
 
-If `KEYVAULT_NAME` is empty, the pipeline logs a warning and injects **dummy** values so the POC still runs end to end.
-The job summary says `Secrets source: DUMMY values`. For a real PROD target, set `require-keyvault: true` on the
-`load-secrets` step of the production job so that it fails instead of ever using dummy values.
+If `KEYVAULT_NAME` is empty, the pipeline loads the **mock Key Vault** (`deploy/mock-azure/keyvault-<env>.json`, dummy values under the same
+secret names) through the same script. The job summary says `Secrets source: MOCK Key Vault`. Setting `KEYVAULT_NAME` switches to the real vault
+with no code change. For a real PROD, set `require-keyvault: true` on the production `load-secrets` step so it fails instead of using the mock.
+What is mocked and how to switch over: [MOCK-AZURE.md](MOCK-AZURE.md).
 
 ## Rotating a secret
 

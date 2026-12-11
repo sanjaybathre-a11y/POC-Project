@@ -1,0 +1,10 @@
+{
+  "_comment": "MOCK Azure Key Vault. Dummy values only, NOT real. Replaced by a real vault when KEYVAULT_NAME is set on the GitHub Environment (see docs/MOCK-AZURE.md).",
+  "vaultName": "kv-poc-staging (mock)",
+  "secrets": {
+    "ConnectionStrings--Postgres": "Host=mock-pg-staging.postgres.database.azure.com;Port=5432;Database=pocdb;Username=poc_staging_user;Password=mock-staging-password-not-real",
+    "Okta--Domain": "https://mock-staging.okta.com",
+    "Okta--ClientId": "mock-staging-okta-client-id",
+    "Okta--ClientSecret": "mock-staging-okta-client-secret-not-real"
+  }
+}
