@@ -32,6 +32,11 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           # feature/<work-item>-short-desc  (also bugfix/ and hotfix/)
+          # Dependabot opens its own branches (dependabot/...), which are allowed.
+          if [[ "$HEAD_REF" =~ ^dependabot/ ]]; then
+            echo "Dependabot branch, allowed."
+            exit 0
+          fi
           if [[ ! "$HEAD_REF" =~ ^(feature|bugfix|hotfix)/[A-Za-z0-9]+-[a-z0-9-]+$ ]]; then
             echo "::error::Branch '$HEAD_REF' must look like feature/<work-item>-short-desc (also bugfix/ or hotfix/), e.g. feature/101-add-tasks-page"
             exit 1
@@ -130,5 +135,43 @@ jobs:
         # Advisory until the team settles which checks block a merge (deck: Decision 3).
         continue-on-error: true
         run: dotnet format --verify-no-changes --no-restore --severity warn
+
+  script-checks:
+    name: Script and mock checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ShellCheck (advisory)
+        continue-on-error: true
+        run: shellcheck scripts/*.sh
+
+      - name: Every mock Key Vault is complete and loadable
+        run: |
+          for env in dev qa staging prod; do
+            echo "== keyvault-${env}.json"
+            GITHUB_ENV="$(mktemp)" GITHUB_STEP_SUMMARY=/dev/null \
+              bash scripts/load-secrets.sh mock "deploy/mock-azure/keyvault-${env}.json"
+          done
+
+      - name: Mock deploy writes a manifest that contains no secret values
+        run: |
+          out="$(mktemp -d)"
+          GITHUB_STEP_SUMMARY=/dev/null bash scripts/mock-azure-deploy.sh PROD ghcr.io/example/app@sha256:0000 1.0.0 "$out"
+          jq -e '.mock == true and .environment == "PROD"' "$out/deployment-prod.json"
+          if grep -rqE "not-real|okta-client-id" "$out"; then
+            echo "::error::A secret value leaked into the deployment manifest"
+            exit 1
+          fi
+
+      - name: Mock rollback writes a record and refuses missing arguments
+        run: |
+          out="$(mktemp -d)"
+          GITHUB_STEP_SUMMARY=/dev/null bash scripts/mock-azure-rollback.sh PROD ghcr.io/example/app@sha256:0000 1.0.1 1.0.2 "$out"
+          jq -e '.mock == true and .rollback.to == "1.0.1" and .rollback.from == "1.0.2" and .rollback.rebuilt == false' "$out/rollback-prod.json"
+          if bash scripts/mock-azure-rollback.sh PROD ghcr.io/example/app@sha256:0000 1.0.1 >/dev/null 2>&1; then
+            echo "::error::The rollback script accepted a call without the replaced version"
+            exit 1
+          fi
 
   # CodeQL (static analysis) runs from codeql.yml on the same pull request.

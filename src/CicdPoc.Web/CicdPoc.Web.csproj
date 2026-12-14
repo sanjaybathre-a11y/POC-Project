@@ -5,10 +5,17 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- Enables `dotnet user-secrets` for real local overrides (stored outside the repository). -->
+    <UserSecretsId>cicdpoc-web-local-dev</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CicdPoc.Core\CicdPoc.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Dummy local-development values must never ship in the image that is promoted to every environment. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
 </Project>

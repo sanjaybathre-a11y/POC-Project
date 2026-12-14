@@ -25,4 +25,12 @@ if [ -n "$EXPECTED_ENV" ]; then
   [ "$actual_env" = "$EXPECTED_ENV" ] || fail "environment is '$actual_env', expected '$EXPECTED_ENV'"
 fi
 
+echo "== GET $BASE_URL/api/config/status (secrets injected; values are never returned)"
+config_json="$(curl -fsS --max-time 10 "$BASE_URL/api/config/status")" || fail "/api/config/status unreachable"
+echo "$config_json"
+[ "$(echo "$config_json" | jq -r '.postgresConfigured')" = "true" ] \
+  || fail "Postgres connection string is still the template placeholder: the secret was not injected"
+[ "$(echo "$config_json" | jq -r '.oktaConfigured')" = "true" ] \
+  || fail "Okta settings are still template placeholders: the secrets were not injected"
+
 echo "SMOKE OK"
