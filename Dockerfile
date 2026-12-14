@@ -1,5 +1,5 @@
 # Built ONCE in CI #2 on develop, then promoted unchanged through DEV, QA, STAGING and PROD.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG VERSION=0.0.0-local
 ARG COMMIT=local
 WORKDIR /src
