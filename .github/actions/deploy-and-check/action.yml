@@ -71,7 +71,7 @@ runs:
       run: bash "${GITHUB_WORKSPACE}/scripts/mock-azure-rollback.sh" "$ENV_NAME" "$IMAGE" "$VERSION" "$REPLACED" "${RUNNER_TEMP}/mock-azure"
 
     - name: Attach the deployment manifest (or rollback record)
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.rollback-from == '' && 'deployment' || 'rollback' }}-${{ inputs.environment-name }}
         path: ${{ runner.temp }}/mock-azure/
