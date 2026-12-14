@@ -1,5 +1,5 @@
 # Slide 7, step 6: peer review. Code owners are requested automatically once CI #1 is green.
 # Replace with real teams or people as the POC grows.
-*                       @sanjaybathre-a11y
-/.github/               @sanjaybathre-a11y
-/scripts/               @sanjaybathre-a11y
+*                       @sanjaybathre-a11y @nikhileshsorte-hash
+/.github/               @sanjaybathre-a11y @nikhileshsorte-hash
+/scripts/               @sanjaybathre-a11y @nikhileshsorte-hash

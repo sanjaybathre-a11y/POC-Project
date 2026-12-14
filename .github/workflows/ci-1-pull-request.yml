@@ -32,6 +32,11 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           # feature/<work-item>-short-desc  (also bugfix/ and hotfix/)
+          # Dependabot opens its own branches (dependabot/...), which are allowed.
+          if [[ "$HEAD_REF" =~ ^dependabot/ ]]; then
+            echo "Dependabot branch, allowed."
+            exit 0
+          fi
           if [[ ! "$HEAD_REF" =~ ^(feature|bugfix|hotfix)/[A-Za-z0-9]+-[a-z0-9-]+$ ]]; then
             echo "::error::Branch '$HEAD_REF' must look like feature/<work-item>-short-desc (also bugfix/ or hotfix/), e.g. feature/101-add-tasks-page"
             exit 1

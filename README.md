@@ -6,6 +6,27 @@ tested on `develop`, then promoted to `main` with no rebuild**, using **GitHub A
 
 > The app is intentionally trivial. Everything interesting is in `.github/`, `scripts/` and the branching rules below.
 
+[![CI 1 - Pull request](https://github.com/sanjaybathre-a11y/POC-Project/actions/workflows/ci-1-pull-request.yml/badge.svg?branch=develop)](https://github.com/sanjaybathre-a11y/POC-Project/actions/workflows/ci-1-pull-request.yml)
+[![CI 2 + CD](https://github.com/sanjaybathre-a11y/POC-Project/actions/workflows/ci-2-cd-develop.yml/badge.svg?branch=develop)](https://github.com/sanjaybathre-a11y/POC-Project/actions/workflows/ci-2-cd-develop.yml)
+[![CodeQL](https://github.com/sanjaybathre-a11y/POC-Project/actions/workflows/codeql.yml/badge.svg?branch=develop)](https://github.com/sanjaybathre-a11y/POC-Project/actions/workflows/codeql.yml)
+
+## The flow at a glance
+
+```mermaid
+flowchart LR
+    A["feature or bugfix branch"] -->|"pull request"| B["CI 1<br/>build, tests, coverage,<br/>security scans"]
+    B -->|"review + 1 approval"| C["develop"]
+    C --> D["CI 2<br/>full tests, ONE image,<br/>image scan, SBOM"]
+    D --> E["DEV<br/>smoke tests"]
+    E --> F["QA<br/>integration tests"]
+    F -->|"QA lead sign-off"| G["STAGING<br/>final checks"]
+    G -->|"release manager sign-off"| H["main + GitHub Release<br/>no rebuild"]
+    H --> I["PROD<br/>health checks"]
+    I -.->|"problem"| J["Rollback<br/>redeploy earlier image"]
+```
+
+Security and the Azure mock: [SECURITY.md](SECURITY.md), [docs/MOCK-AZURE.md](docs/MOCK-AZURE.md). Presenting it: [docs/DEMO-RUNBOOK.md](docs/DEMO-RUNBOOK.md). What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Branching strategy (slide 7, option B)
 
 ```
@@ -39,7 +60,7 @@ feature/101-add-thing ──PR──▶ develop ──promote (fast-forward, sam
 | 8 | Approvals and policies, merge to develop | Branch policy on `develop` |
 | 9 | **CI #2** on develop: build, full test suite, versioned artifact, publish | `ci-2-cd-develop.yml` job *CI 2*: image `ghcr.io/<owner>/<repo>:1.0.<run>` |
 | 10 | **CD**: DEV (smoke) → QA (integration) → **QA lead sign-off** → STAGING (final checks, UAT) | jobs `cd-dev`, `cd-qa`, `cd-staging` |
-| 11 | **Release manager sign-off** → merge to main (no rebuild) → PROD health checks, monitor | job `cd-production`: fast-forwards `main`, tags `v1.0.<run>`, health-checks PROD |
+| 11 | **Release manager sign-off** → merge to main (no rebuild) → PROD health checks, monitor | job `cd-production`: fast-forwards `main`, health-checks PROD, then publishes the GitHub Release `v1.0.<run>`; rollback via the `Rollback` workflow |
 
 **Build once, deploy many:** CI #2 builds the container image once. Every CD stage pulls that same image **by digest** and
 only sets `DEPLOY_ENVIRONMENT`. The home page and `GET /api/version` show version, commit and environment, and every
@@ -50,7 +71,7 @@ stage's script asserts the version it expects, so promotion of one artifact is v
 | Stage | Blocks on |
 |---|---|
 | CI #1 | branch name convention, build, unit tests, **line coverage ≥ 80 %** on `CicdPoc.Core`, no vulnerable NuGet packages. Advisory: code style, PR size. |
-| CI #2 | build, **full** suite (unit + in-memory integration tests) |
+| CI #2 | build, **full** suite (unit + in-memory integration tests), **image scan (Trivy): no CRITICAL findings that have a fix**. Also produces a CycloneDX SBOM and build provenance. |
 | DEV | `scripts/smoke-test.sh` (includes: secrets were injected, not placeholders) |
 | QA / STAGING | `scripts/integration-test.sh` |
 | PROD | `scripts/health-check.sh` (read-only) |
@@ -66,6 +87,9 @@ src/CicdPoc.Web/       Blazor Web App (interactive server): Home, Tasks, Counter
 tests/CicdPoc.Tests/   xUnit: Unit/ (CI #1 + CI #2) and Integration/ (CI #2 only, in-memory web app)
 scripts/               smoke / integration / health checks, and setup-repo.sh
 docs/CONFIGURATION.md  secrets and settings: Azure Key Vault, OIDC, the settings template
+docs/                  also: MOCK-AZURE.md, DEMO-RUNBOOK.md, ROADMAP.md
+SECURITY.md            vulnerability reporting and the security controls
+.github/dependabot.yml weekly dependency updates, targeting develop
 .github/workflows/     ci-1-pull-request.yml, ci-2-cd-develop.yml, codeql.yml
 .github/actions/       deploy-and-check (deploy + check) and load-secrets (Azure Key Vault -> env vars)
 Dockerfile             the one image that is promoted through every environment
@@ -120,12 +144,15 @@ gh pr create --base develop --fill
 ```
 
 Then: CI #1 turns green → review and **squash merge** → *CI 2 + CD - develop* starts → approve **staging** (QA lead) → approve **production**
-(release manager) → `main` now points at the same commit that was tested, and `v1.0.<run>` is tagged.
+(release manager) → `main` now points at the same commit that was tested, and a GitHub Release `v1.0.<run>` is published.
+The full presenter script is [docs/DEMO-RUNBOOK.md](docs/DEMO-RUNBOOK.md).
 
-## What this POC simulates
+## What is mocked
 
-- **Deployments are simulated.** Each environment is the container started on the Actions runner and checked, because there is no hosting target yet.
-  To go real, replace the *Start container* step in `.github/actions/deploy-and-check/action.yml` (for example with an Azure Web App or AKS deploy);
-  the promoted image and the checks stay the same.
-- **Not included:** the optional AI review step (Decision 4), DB refresh, automated rollback (re-run the deploy with an earlier version's image), and monitoring.
+Only the two Azure parts, each behind one switch: the **Key Vault** (dummy values in `deploy/mock-azure/`) and the **Azure deployment**
+(`scripts/mock-azure-deploy.sh` prints and records what a real deploy would do). Everything else is real: the PR flow, CI, the image,
+promotion by digest, the checks against the running container, the merge to `main`, the release and the rollback.
+Details and the switch-over steps: [docs/MOCK-AZURE.md](docs/MOCK-AZURE.md).
+
+- **Not included yet:** the optional AI review step (Decision 4), the DB refresh, monitoring, and a quality gate such as SonarCloud ([docs/ROADMAP.md](docs/ROADMAP.md)).
 - The task list is in memory and shared by all visitors; it resets on restart.
