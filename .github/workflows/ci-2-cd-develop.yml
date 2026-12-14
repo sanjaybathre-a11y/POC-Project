@@ -272,6 +272,14 @@ jobs:
           # If main is protected, add a PROMOTE_TOKEN secret (see README); otherwise GITHUB_TOKEN is used.
           token: ${{ secrets.PROMOTE_TOKEN || secrets.GITHUB_TOKEN }}
 
+      - name: Warn if the promotion token is missing
+        env:
+          HAS_TOKEN: ${{ secrets.PROMOTE_TOKEN != '' }}
+        run: |
+          if [[ "$HAS_TOKEN" != "true" ]]; then
+            echo "::warning::PROMOTE_TOKEN is not set. The pipeline will try with GITHUB_TOKEN, which works only if main allows it."
+          fi
+
       # Fail fast: make sure PROD's secrets are available BEFORE main is promoted.
       - uses: ./.github/actions/load-secrets
         with:
@@ -297,7 +305,10 @@ jobs:
           fi
 
           # Same commit, same bytes: main now points at exactly what was tested on develop.
-          git push origin "${TESTED_SHA}:refs/heads/main"
+          if ! git push origin "${TESTED_SHA}:refs/heads/main"; then
+            echo "::error::The push to main was rejected. Most likely a ruleset on main requires a pull request. Restrict that ruleset to develop and give main only 'Restrict deletions' and 'Block force pushes', and add the PROMOTE_TOKEN secret (see docs/DEMO-RUNBOOK.md, 'Before the demo')."
+            exit 1
+          fi
 
       - uses: docker/login-action@v3
         with:

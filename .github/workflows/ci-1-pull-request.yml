@@ -164,4 +164,14 @@ jobs:
             exit 1
           fi
 
+      - name: Mock rollback writes a record and refuses missing arguments
+        run: |
+          out="$(mktemp -d)"
+          GITHUB_STEP_SUMMARY=/dev/null bash scripts/mock-azure-rollback.sh PROD ghcr.io/example/app@sha256:0000 1.0.1 1.0.2 "$out"
+          jq -e '.mock == true and .rollback.to == "1.0.1" and .rollback.from == "1.0.2" and .rollback.rebuilt == false' "$out/rollback-prod.json"
+          if bash scripts/mock-azure-rollback.sh PROD ghcr.io/example/app@sha256:0000 1.0.1 >/dev/null 2>&1; then
+            echo "::error::The rollback script accepted a call without the replaced version"
+            exit 1
+          fi
+
   # CodeQL (static analysis) runs from codeql.yml on the same pull request.

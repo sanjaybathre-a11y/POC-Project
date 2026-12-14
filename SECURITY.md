@@ -22,7 +22,7 @@ Only the latest release on `main` is supported. This repository is a proof of co
 | Software bill of materials (CycloneDX) and build provenance | CI #2 | every image |
 | One image promoted by digest; no rebuild between environments | CI #2 and CD | every release |
 | Secrets only in Azure Key Vault (mocked for now); none in the repo or the image | `load-secrets` action | every deploy |
-| Rulesets: pull request, 1 approval, required checks, no force push or deletion | GitHub | every change to `develop` |
+| Rulesets: pull request, required checks, no force push or deletion (1 required approval is currently switched off for the POC) | GitHub | every change to `develop` |
 | Environment approvals: QA lead for STAGING, release manager for PROD | GitHub Environments | every release |
 
 ## If a real secret is ever committed

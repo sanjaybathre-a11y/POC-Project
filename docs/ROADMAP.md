@@ -13,6 +13,7 @@ What is deliberately not in the POC yet, in a sensible order.
 | 7 | **Database**: migrations (for example EF Core) and the DB refresh step from the deck | Postgres is configured but the app does not use it yet | decision on the DB approach |
 | 8 | **Pin third-party Actions to commit SHAs** | Dependabot already proposes updates; pinning is the stricter standard | none |
 | 9 | **Feature flags** for unfinished work | the branching strategy relies on them | decision on a flag service |
-| 10 | **Notifications** (Teams or Slack) when approval is needed or a stage fails | people should not have to watch the Actions tab | webhook |
-| 11 | **Rules as code** for rulesets and environments | today they are set by hand in the UI | admin token |
-| 12 | **Licence** | no licence is set; choosing one is the owner's call | owner decision |
+| 10 | **Automatic rollback** when PROD health checks fail after a release (today the Rollback workflow is started by a person) | closes the loop on "monitor, roll back" | after 1 and 5 |
+| 11 | **Notifications** (Teams or Slack) when approval is needed or a stage fails | people should not have to watch the Actions tab | webhook |
+| 12 | **Rules as code** for rulesets and environments | today they are set by hand in the UI | admin token |
+| 13 | **Licence** | no licence is set; choosing one is the owner's call | owner decision |
