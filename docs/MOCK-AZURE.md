@@ -13,9 +13,10 @@ Each mock sits behind one switch and is replaced without redesigning anything.
 | Promotion of one image by digest through DEV, QA, STAGING, PROD | **Real** | same digest in every stage |
 | Smoke, integration and health checks against the running app | **Real** | the actual container is started and called |
 | Merge `develop` to `main` (no rebuild) and GitHub Release | **Real** | after PROD is healthy |
-| Rollback by redeploying an earlier image | **Real** | `Rollback` workflow |
+| Rollback: finding the earlier release, pulling its existing image, health checks | **Real** | `Rollback` workflow |
 | **Azure Key Vault** | **Mocked** | JSON files in `deploy/mock-azure/`, one per environment |
 | **Azure deployment** (Container Apps) and **database migration** | **Mocked** | `scripts/mock-azure-deploy.sh` prints the `az` commands and writes a manifest; nothing is sent to Azure |
+| **Azure rollback** (re-pointing the app at the earlier image) | **Mocked** | `scripts/mock-azure-rollback.sh` prints the `az` commands and writes a rollback record; nothing is sent to Azure |
 | Environment URLs | **None** | the app runs on the CI runner for the checks, then is stopped |
 
 ## How the mocks work
@@ -29,6 +30,10 @@ script reads from Azure instead. Only the "fetch a value" line differs. CI #1 ch
 (`az containerapp update ...`, a database migration step) and writes `deployment-<env>.json`: the release, the image digest, the app settings
 as **Key Vault references** (never values), the vault and database names. It is attached to the run as an artifact and summarised on the run page.
 The app is then really started from the same image so the checks are genuine.
+
+**Mock rollback.** The `Rollback` workflow works out the version to go back to (by default the release before the latest one), checks that its
+image still exists in the registry, then `scripts/mock-azure-rollback.sh` prints what a real rollback would do and writes `rollback-<env>.json`
+(from-version, to-version, image digest, `rebuilt: false`). The app is really started from that earlier image and the health checks run.
 
 Every value in `deploy/mock-azure/` is a dummy, labelled `mock` / `not-real`. They are not credentials for anything.
 
@@ -48,8 +53,9 @@ Setting `DEPLOY_TARGET=azure` today fails on purpose with a clear message, so th
 2. **Hosting.** Create per environment: a resource group, a Container Apps environment and app (names used by the mock:
    `rg-poc-<env>`, `ca-poc-<env>`), a managed identity with *Key Vault Secrets User* on that environment's vault, and an
    Azure Database for PostgreSQL flexible server (`pg-poc-<env>`).
-3. **Real deploy step.** In `.github/actions/deploy-and-check/action.yml`, replace the "Mock Azure deployment" step with `azure/login` and
-   `az containerapp update --image <image@digest> ...`, using Key Vault references for the secrets, and add the real database migration.
+3. **Real deploy and rollback step.** In `.github/actions/deploy-and-check/action.yml`, replace the "Mock Azure deployment" and "Mock Azure rollback"
+   steps with `azure/login` and `az containerapp update --image <image@digest> ...`, using Key Vault references for the secrets, and add the real
+   database migration. (A rollback is the same command with the earlier image.)
    Keep the checks that follow: point them at the app's real URL instead of `localhost:8080`.
 4. **Flip the switch.** Set the `DEPLOY_TARGET` variable to `azure`, and set `require-keyvault: true` on the PROD `load-secrets` step so PROD can
    never fall back to the mock vault.

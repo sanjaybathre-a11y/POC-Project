@@ -7,7 +7,7 @@ sign-offs, and the exact same artifact is what gets released. Azure is the only 
 
 | Check | Where |
 |---|---|
-| `main` and `develop` rulesets are as intended: PR + 1 approval + required checks on `develop`; delete and force-push blocked on `main` | Settings, Rules |
+| Rulesets are as intended: PR + required checks on `develop` (the 1-approval requirement is **off for now**, see step 4); `main` has only delete and force-push blocked, so the pipeline can promote to it | Settings, Rules |
 | Required reviewers on `staging` (QA lead) and `production` (release manager) | Settings, Environments |
 | Secret `PROMOTE_TOKEN` exists (admin fine-grained token, Contents read and write) | Settings, Secrets and variables, Actions |
 | Squash merge only, branches deleted after merge | Settings, General |
@@ -23,7 +23,7 @@ Start the PR early and narrate while it runs.
 ## The demo
 
 ### 1. The rules (2 min)
-- Open **Settings, Rules**: nobody pushes to `develop` or `main`; changes need a PR, one approval and green checks.
+- Open **Settings, Rules**: nobody pushes to `develop` directly; changes need a PR and green checks (and one approval, once that rule is switched back on). `main` can only be changed by the pipeline.
 - Show the README flow diagram and the 11 steps mapped to files.
 - *Say:* the process is enforced by the platform, not by good intentions.
 
@@ -42,9 +42,10 @@ Open the PR to `develop`. *Show:* the PR template checklist.
 - *Optional failure demo:* push a branch named `my-change`. PR hygiene fails with a clear message. Rename it and carry on.
 
 ### 4. Peer review (2 min)
-- Show **Merge** is disabled: "review required".
-- The reviewer approves. The button unlocks. Squash merge, branch auto-deleted.
-- *Say:* nobody, including admins, can skip the review.
+- With the 1-approval rule **on**: show **Merge** disabled ("review required"), the reviewer approves, the button unlocks. Squash merge, branch auto-deleted.
+- With the rule **off** (current setup): the PR can merge once the checks are green. Say that peer approval is a one-setting switch
+  (Settings, Rules, `PR_Rule`, "Require approvals") that is off only for the POC, and show the CODEOWNERS file.
+- *Say:* the checks cannot be skipped; the approval requirement is policy you can turn on per branch.
 
 ### 5. CI #2: build once (4 min)
 - Open the **CI 2 + CD - develop** run: full tests, one versioned image, published to the registry.
@@ -70,8 +71,10 @@ docker run -p 8080:8080 -e DEPLOY_ENVIRONMENT=DEMO ghcr.io/sanjaybathre-a11y/poc
 Open `http://localhost:8080`: the home page shows the version and commit. `GET /api/config/status` shows secrets reported as configured, never their values.
 
 ### 9. Roll back (2 min)
-- **Actions, Rollback, Run workflow**: pick an environment and an earlier version. It redeploys that existing image and runs the health checks, with no rebuild.
-- (The Rollback workflow is listed once it exists on `main`, which happens at the first release.)
+- **Actions, Rollback, Run workflow**: pick an environment and leave the version as `previous` (or type one, for example `1.0.12`). It finds the earlier release,
+  pulls that existing image (no rebuild), shows a **mock Azure rollback** summary and the `rollback-<env>` artifact, and runs the health checks.
+- Needs at least two releases, so run the pipeline twice before the demo. The Rollback workflow is listed in the Actions tab only once it exists on `main`,
+  which happens at the first successful release.
 
 ### 10. Security tab (2 min)
 - Show Dependabot, secret scanning with push protection, code scanning (CodeQL), and the `SECURITY.md` control table.
@@ -84,6 +87,7 @@ Open `http://localhost:8080`: the home page shows the version and commit. `GET /
 | Symptom | Likely cause | Quick answer |
 |---|---|---|
 | Merge button stays disabled | no approval yet, or a check still running | wait for the reviewer; open the PR checks |
+| Rollback fails with "no earlier release" | fewer than two releases exist | run the pipeline once more, or type a version |
 | Pipeline waits at STAGING or PROD | the approval is waiting for a reviewer (that is the design) | the reviewer approves in the run page |
 | PROD fails at "Promote the tested commit to main" | `main` ruleset requires a PR, or `PROMOTE_TOKEN` is missing | see the pre-demo table above |
 | Image scan fails on CRITICAL | a real finding | open the report in the summary; this is the gate working. Relax `BLOCK_ON` only if the finding is accepted. |

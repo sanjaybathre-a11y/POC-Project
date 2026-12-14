@@ -24,6 +24,12 @@ inputs:
     description: mock (default) or azure (not implemented yet)
     required: false
     default: mock
+  rollback-from:
+    description: >
+      Set only for a rollback: the version being replaced. The mock records a rollback (instead of a normal deploy)
+      to the given image and version.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -46,6 +52,7 @@ runs:
         esac
 
     - name: Mock Azure deployment (what a real deploy would do)
+      if: inputs.rollback-from == ''
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
@@ -53,10 +60,20 @@ runs:
         VERSION: ${{ inputs.version }}
       run: bash "${GITHUB_WORKSPACE}/scripts/mock-azure-deploy.sh" "$ENV_NAME" "$IMAGE" "$VERSION" "${RUNNER_TEMP}/mock-azure"
 
-    - name: Attach the deployment manifest
+    - name: Mock Azure rollback (what a real rollback would do)
+      if: inputs.rollback-from != ''
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        ENV_NAME: ${{ inputs.environment-name }}
+        VERSION: ${{ inputs.version }}
+        REPLACED: ${{ inputs.rollback-from }}
+      run: bash "${GITHUB_WORKSPACE}/scripts/mock-azure-rollback.sh" "$ENV_NAME" "$IMAGE" "$VERSION" "$REPLACED" "${RUNNER_TEMP}/mock-azure"
+
+    - name: Attach the deployment manifest (or rollback record)
       uses: actions/upload-artifact@v4
       with:
-        name: deployment-${{ inputs.environment-name }}
+        name: ${{ inputs.rollback-from == '' && 'deployment' || 'rollback' }}-${{ inputs.environment-name }}
         path: ${{ runner.temp }}/mock-azure/
         if-no-files-found: error
 

@@ -3,6 +3,7 @@ name: Rollback - redeploy a previous version
 # Slide 7, step 11: "Monitor, roll back".
 # Redeploys an already-published version to one environment. Nothing is rebuilt: the old image is still
 # in the registry, so a rollback is just "deploy that image again" followed by the health checks.
+# The Azure part is a MOCK (it prints and records what a real rollback would do); see docs/MOCK-AZURE.md.
 #
 # Run it from the Actions tab (Run workflow). The workflow is listed there once it exists on the default
 # branch (main), which happens at the first promotion. Find versions on the Releases page or the
@@ -17,8 +18,9 @@ on:
         type: choice
         options: [dev, qa, staging, production]
       version:
-        description: Version to redeploy, for example 1.0.12 (without the v)
+        description: Version to go back to, for example 1.0.12 (without the v), or "previous" for the release before the latest
         required: true
+        default: previous
         type: string
 
 concurrency:
@@ -42,13 +44,28 @@ jobs:
       - name: Validate the request
         id: request
         env:
-          VERSION: ${{ inputs.version }}
+          REQUESTED: ${{ inputs.version }}
           TARGET_ENV: ${{ inputs.environment }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # The latest release is what is live; "previous" means the release before it.
+          mapfile -t tags < <(gh release list --repo "$GITHUB_REPOSITORY" --limit 2 --json tagName --jq '.[].tagName')
+          current="${tags[0]:-unknown}"; current="${current#v}"
+
+          VERSION="$REQUESTED"
+          if [[ "$VERSION" == "previous" ]]; then
+            if [[ -z "${tags[1]:-}" ]]; then
+              echo "::error::There is no earlier release to go back to (found ${#tags[@]} release). Release at least twice, or enter a version."
+              exit 1
+            fi
+            VERSION="${tags[1]#v}"
+          fi
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version must look like 1.0.12 (digits and dots only, no leading v)"
+            echo "::error::Version must look like 1.0.12 (digits and dots only, no leading v), or the word previous"
             exit 1
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
           case "$TARGET_ENV" in
             dev)        name=DEV ;;
             qa)         name=QA ;;
@@ -71,7 +88,7 @@ jobs:
         id: image
         env:
           IMAGE: ${{ steps.request.outputs.image }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.request.outputs.version }}
         run: |
           if ! docker pull "$IMAGE:$VERSION" >/dev/null 2>&1; then
             echo "::error::No published image for version $VERSION ($IMAGE:$VERSION). Check the Releases page for valid versions."
@@ -94,18 +111,21 @@ jobs:
           image: ${{ steps.image.outputs.ref }}
           environment-name: ${{ steps.request.outputs.env_name }}
           deploy-target: ${{ vars.DEPLOY_TARGET || 'mock' }}
-          version: ${{ inputs.version }}
+          version: ${{ steps.request.outputs.version }}
+          rollback-from: ${{ steps.request.outputs.current }}
           check-script: health-check.sh
 
       - name: Summary
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.request.outputs.version }}
+          CURRENT: ${{ steps.request.outputs.current }}
           TARGET_ENV: ${{ inputs.environment }}
           REF: ${{ steps.image.outputs.ref }}
         run: |
           {
-            echo "### Rolled ${TARGET_ENV} back to ${VERSION}"
+            echo "### Rolled ${TARGET_ENV} back from ${CURRENT} to ${VERSION}"
             echo "- Image: \`${REF}\` (existing image, no rebuild)"
             echo "- Health checks passed"
+            echo "- The Azure rollback is mocked; the record is attached as the rollback-<env> artifact."
             echo "- Roll forward again by fixing on a feature branch and merging through the normal flow."
           } >> "$GITHUB_STEP_SUMMARY"

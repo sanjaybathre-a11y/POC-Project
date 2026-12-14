@@ -15,7 +15,7 @@ tested on `develop`, then promoted to `main` with no rebuild**, using **GitHub A
 ```mermaid
 flowchart LR
     A["feature or bugfix branch"] -->|"pull request"| B["CI 1<br/>build, tests, coverage,<br/>security scans"]
-    B -->|"review + 1 approval"| C["develop"]
+    B -->|"review + merge"| C["develop"]
     C --> D["CI 2<br/>full tests, ONE image,<br/>image scan, SBOM"]
     D --> E["DEV<br/>smoke tests"]
     E --> F["QA<br/>integration tests"]
@@ -60,7 +60,7 @@ feature/101-add-thing ──PR──▶ develop ──promote (fast-forward, sam
 | 8 | Approvals and policies, merge to develop | Branch policy on `develop` |
 | 9 | **CI #2** on develop: build, full test suite, versioned artifact, publish | `ci-2-cd-develop.yml` job *CI 2*: image `ghcr.io/<owner>/<repo>:1.0.<run>` |
 | 10 | **CD**: DEV (smoke) → QA (integration) → **QA lead sign-off** → STAGING (final checks, UAT) | jobs `cd-dev`, `cd-qa`, `cd-staging` |
-| 11 | **Release manager sign-off** → merge to main (no rebuild) → PROD health checks, monitor | job `cd-production`: fast-forwards `main`, health-checks PROD, then publishes the GitHub Release `v1.0.<run>`; rollback via the `Rollback` workflow |
+| 11 | **Release manager sign-off** → merge to main (no rebuild) → PROD health checks, monitor | job `cd-production`: fast-forwards `main`, health-checks PROD, then publishes the GitHub Release `v1.0.<run>`; rollback via the `Rollback` workflow (Azure part mocked) |
 
 **Build once, deploy many:** CI #2 builds the container image once. Every CD stage pulls that same image **by digest** and
 only sets `DEPLOY_ENVIRONMENT`. The home page and `GET /api/version` show version, commit and environment, and every
@@ -149,9 +149,10 @@ The full presenter script is [docs/DEMO-RUNBOOK.md](docs/DEMO-RUNBOOK.md).
 
 ## What is mocked
 
-Only the two Azure parts, each behind one switch: the **Key Vault** (dummy values in `deploy/mock-azure/`) and the **Azure deployment**
-(`scripts/mock-azure-deploy.sh` prints and records what a real deploy would do). Everything else is real: the PR flow, CI, the image,
-promotion by digest, the checks against the running container, the merge to `main`, the release and the rollback.
+Only the Azure parts, each behind one switch: the **Key Vault** (dummy values in `deploy/mock-azure/`) and the **Azure deployment and rollback**
+(`scripts/mock-azure-deploy.sh` and `scripts/mock-azure-rollback.sh` print and record what the real commands would do). Everything else is real:
+the PR flow, CI, the image, promotion by digest, the checks against the running container, the merge to `main`, the release, and finding and
+pulling the earlier image for a rollback.
 Details and the switch-over steps: [docs/MOCK-AZURE.md](docs/MOCK-AZURE.md).
 
 - **Not included yet:** the optional AI review step (Decision 4), the DB refresh, monitoring, and a quality gate such as SonarCloud ([docs/ROADMAP.md](docs/ROADMAP.md)).
