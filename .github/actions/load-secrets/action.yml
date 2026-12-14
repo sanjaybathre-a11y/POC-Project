@@ -1,17 +1,22 @@
 name: Load application secrets
 description: >
-  Reads the application's secrets from Azure Key Vault and exposes them to the following steps of the
-  job as masked environment variables that override the appsettings.json template placeholders.
-  The container image itself never contains a secret ("build once, deploy many").
-  If no Key Vault is configured, DUMMY values are used so the POC pipeline can still run end to end.
+  Loads the application's secrets as masked environment variables for the following steps of the job.
+  They override the appsettings.json template placeholders when the container starts, so the image
+  itself never contains a secret ("build once, deploy many").
+
+  Source: a real Azure Key Vault when KEYVAULT_NAME is set on the GitHub Environment (OIDC login, no stored
+  credentials); otherwise the MOCK Key Vault in deploy/mock-azure/ (dummy values), so the demo runs without Azure.
 
 inputs:
+  environment-name:
+    description: DEV, QA, STAGING or PROD. Selects the mock vault file and labels the summary.
+    required: true
   keyvault-name:
-    description: Name of the Key Vault for this environment (GitHub Environment variable KEYVAULT_NAME). Empty means use dummy values.
+    description: Real Key Vault for this environment (GitHub Environment variable KEYVAULT_NAME). Empty means use the mock vault.
     required: false
     default: ""
   azure-client-id:
-    description: Client ID of the Entra app registration or managed identity trusted by GitHub OIDC (variable AZURE_CLIENT_ID)
+    description: Client ID of the identity trusted by GitHub OIDC (variable AZURE_CLIENT_ID)
     required: false
     default: ""
   azure-tenant-id:
@@ -23,9 +28,13 @@ inputs:
     required: false
     default: ""
   require-keyvault:
-    description: Fail instead of falling back to dummy values when no Key Vault is configured. Set to "true" for a real PROD target.
+    description: Fail instead of using the mock vault when no real Key Vault is configured. Set to "true" for a real PROD.
     required: false
     default: "false"
+  mock-dir:
+    description: Folder holding the mock vault files (keyvault-dev.json, keyvault-qa.json, ...)
+    required: false
+    default: deploy/mock-azure
 
 runs:
   using: composite
@@ -36,64 +45,32 @@ runs:
       env:
         KEYVAULT_NAME: ${{ inputs.keyvault-name }}
         REQUIRE_KEYVAULT: ${{ inputs.require-keyvault }}
+        ENV_NAME: ${{ inputs.environment-name }}
+        MOCK_DIR: ${{ inputs.mock-dir }}
       run: |
         if [ -n "$KEYVAULT_NAME" ]; then
-          echo "use_keyvault=true" >> "$GITHUB_OUTPUT"
+          echo "source=keyvault" >> "$GITHUB_OUTPUT"
+          echo "target=$KEYVAULT_NAME" >> "$GITHUB_OUTPUT"
         elif [ "$REQUIRE_KEYVAULT" = "true" ]; then
-          echo "::error::No Key Vault configured (set the KEYVAULT_NAME variable on this GitHub Environment). Refusing to use dummy values."
+          echo "::error::No Key Vault configured (set the KEYVAULT_NAME variable on this GitHub Environment). Refusing to use the mock vault."
           exit 1
         else
-          echo "use_keyvault=false" >> "$GITHUB_OUTPUT"
+          env_lc="$(echo "$ENV_NAME" | tr '[:upper:]' '[:lower:]')"
+          echo "source=mock" >> "$GITHUB_OUTPUT"
+          echo "target=${GITHUB_WORKSPACE}/${MOCK_DIR}/keyvault-${env_lc}.json" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Azure login (OIDC, no stored credentials)
-      if: steps.source.outputs.use_keyvault == 'true'
+      if: steps.source.outputs.source == 'keyvault'
       uses: azure/login@v2
       with:
         client-id: ${{ inputs.azure-client-id }}
         tenant-id: ${{ inputs.azure-tenant-id }}
         subscription-id: ${{ inputs.azure-subscription-id }}
 
-    - name: Read secrets from Azure Key Vault
-      if: steps.source.outputs.use_keyvault == 'true'
+    - name: Load secrets (${{ steps.source.outputs.source }})
       shell: bash
       env:
-        KEYVAULT_NAME: ${{ inputs.keyvault-name }}
-      run: |
-        # Key Vault secret names cannot contain ':' so '--' stands in for it.
-        # ASP.NET Core maps the environment variable form 'A__B' to the setting 'A:B'.
-        load() {  # <key vault secret name> <environment variable name>
-          local value
-          value="$(az keyvault secret show --vault-name "$KEYVAULT_NAME" --name "$1" --query value -o tsv)"
-          if [ -z "$value" ]; then
-            echo "::error::Key Vault secret '$1' is missing or empty in vault '$KEYVAULT_NAME'"
-            exit 1
-          fi
-          echo "::add-mask::$value"
-          {
-            echo "$2<<__SECRET_VALUE_EOF__"
-            echo "$value"
-            echo "__SECRET_VALUE_EOF__"
-          } >> "$GITHUB_ENV"
-        }
-
-        load "ConnectionStrings--Postgres" "ConnectionStrings__Postgres"
-        load "Okta--Domain"                "Okta__Domain"
-        load "Okta--ClientId"              "Okta__ClientId"
-        load "Okta--ClientSecret"          "Okta__ClientSecret"
-
-        echo "Loaded 4 secrets from Key Vault '$KEYVAULT_NAME'."
-        echo "Secrets source: Azure Key Vault \`$KEYVAULT_NAME\`" >> "$GITHUB_STEP_SUMMARY"
-
-    - name: Use dummy values (no Key Vault configured)
-      if: steps.source.outputs.use_keyvault == 'false'
-      shell: bash
-      run: |
-        echo "::warning::No Key Vault configured: using DUMMY secrets. Set the KEYVAULT_NAME variable on this GitHub Environment to use real ones."
-        {
-          echo "ConnectionStrings__Postgres=Host=dummy-host;Port=5432;Database=dummy_db;Username=dummy_user;Password=dummy-password-not-real"
-          echo "Okta__Domain=https://dummy-org.okta.com"
-          echo "Okta__ClientId=dummy-okta-client-id"
-          echo "Okta__ClientSecret=dummy-okta-client-secret-not-real"
-        } >> "$GITHUB_ENV"
-        echo "Secrets source: **DUMMY values** (no Key Vault configured)" >> "$GITHUB_STEP_SUMMARY"
+        SOURCE: ${{ steps.source.outputs.source }}
+        TARGET: ${{ steps.source.outputs.target }}
+      run: bash "${GITHUB_WORKSPACE}/scripts/load-secrets.sh" "$SOURCE" "$TARGET"
