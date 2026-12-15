@@ -18,7 +18,7 @@ on:
         type: choice
         options: [dev, qa, staging, production]
       version:
-        description: Version to go back to, for example 1.0.12 (without the v), or "previous" for the release before the latest
+        description: Version to go back to, for example 1.0.12 (a leading v is fine), or "previous" for the release before the latest
         required: true
         default: previous
         type: string
@@ -60,9 +60,13 @@ jobs:
             fi
             VERSION="${tags[1]#v}"
           fi
+          VERSION="${VERSION#v}"   # accept v1.0.12 as well as 1.0.12
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version must look like 1.0.12 (digits and dots only, no leading v), or the word previous"
+            echo "::error::Version must look like 1.0.12 (a leading v is fine), or the word previous"
             exit 1
+          fi
+          if [[ "$VERSION" == "$current" ]]; then
+            echo "::warning::$VERSION is the latest release. If this environment already runs it, nothing will change. Use 'previous' to go back one release."
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "current=$current" >> "$GITHUB_OUTPUT"
@@ -126,6 +130,9 @@ jobs:
             echo "### Rolled ${TARGET_ENV} back from ${CURRENT} to ${VERSION}"
             echo "- Image: \`${REF}\` (existing image, no rebuild)"
             echo "- Health checks passed"
+            if [[ "$VERSION" == "$CURRENT" ]]; then
+              echo "- Note: ${VERSION} is the latest release, so if ${TARGET_ENV} already ran it nothing changed. Use \`previous\` to go back one release."
+            fi
             echo "- The Azure rollback is mocked; the record is attached as the rollback-<env> artifact."
             echo "- Roll forward again by fixing on a feature branch and merging through the normal flow."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -49,7 +49,8 @@ Open the PR to `develop`. *Show:* the PR template checklist.
 
 ### 5. CI #2: build once (4 min)
 - Open the **CI 2 + CD - develop** run: full tests, one versioned image, published to the registry.
-- Open the summary: image digest, **Trivy image scan**, and the **SBOM** and security reports artifact.
+- Open the summary: the **versioned artifact** (version, commit, image, digest and the `docker pull` command), the **Trivy image scan**, and the **SBOM** and security reports artifact.
+- In **Artifacts** at the bottom of the run page, open `versioned-artifact-<version>`: it is the receipt for the image. The image itself sits in the container registry (the repository's **Packages**), which a run's Artifacts list does not show.
 - *Say:* this is the only time the application is built. Everything after this moves this exact image.
 
 ### 6. CD: DEV, QA, then sign-off (4 min)
@@ -71,7 +72,7 @@ docker run -p 8080:8080 -e DEPLOY_ENVIRONMENT=DEMO ghcr.io/sanjaybathre-a11y/poc
 Open `http://localhost:8080`: the home page shows the version and commit. `GET /api/config/status` shows secrets reported as configured, never their values.
 
 ### 9. Roll back (2 min)
-- **Actions, Rollback, Run workflow**: pick an environment and leave the version as `previous` (or type one, for example `1.0.12`). It finds the earlier release,
+- **Actions, Rollback, Run workflow**: pick an environment and leave the version as `previous` (or type one, for example `1.0.12`; a leading `v` is fine). Choosing the latest release shows a warning, because an environment that already runs it will not change. It finds the earlier release,
   pulls that existing image (no rebuild), shows a **mock Azure rollback** summary and the `rollback-<env>` artifact, and runs the health checks.
 - Needs at least two releases, so run the pipeline twice before the demo. The Rollback workflow is listed in the Actions tab only once it exists on `main`,
   which happens at the first successful release.
