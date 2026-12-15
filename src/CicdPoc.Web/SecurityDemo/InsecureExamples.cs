@@ -7,8 +7,7 @@
 // See docs/SECURITY-DEMO.md for the walkthrough.
 // =====================================================================================================
 using System.Data;
-using System.Net;
-using System.Security.Cryptography;
+using Microsoft.AspNetCore.Mvc;
 using System.Xml;
 using Newtonsoft.Json;
 
@@ -54,51 +53,23 @@ public static class InsecureExamples
         logger.LogInformation("Login attempt for " + user);
     }
 
-    // 6. Hard-coded credentials (a made-up password, for the demo).
-    public static NetworkCredential ServiceAccount()
+    // 6. Unsafe deserialization: the type to create comes from the incoming data.
+    public static object? Load(HttpContext context)
     {
-        return new NetworkCredential("svc-demo-admin", "Demo-NotReal-Passw0rd!");
-    }
-
-    // 7. Weak encryption: DES is broken, and the key and IV are fixed in code.
-    public static byte[] Protect(byte[] data)
-    {
-        using var des = DES.Create();
-        des.Key = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
-        des.IV = new byte[] { 8, 7, 6, 5, 4, 3, 2, 1 };
-        using var encryptor = des.CreateEncryptor();
-        return encryptor.TransformFinalBlock(data, 0, data.Length);
-    }
-
-    // 8. Insecure randomness: Random is predictable and must not generate tokens.
-    public static string NewSessionToken()
-    {
-        var random = new Random();
-        return random.Next().ToString("x8");
-    }
-
-    // 9. Unsafe deserialization: the type to create comes from the incoming data.
-    public static object? Load(string json)
-    {
+        string json = context.Request.Query["data"]!;
         return JsonConvert.DeserializeObject(json, new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.All });
     }
 
-    // 10. XML external entity (XXE): external entities are resolved.
-    public static XmlDocument ParseXml(string xml)
+    // 7. XML external entity (XXE): external entities in user-supplied XML are resolved.
+    public static XmlDocument ParseXml(HttpContext context)
     {
+        string xml = context.Request.Query["xml"]!;
         var document = new XmlDocument { XmlResolver = new XmlUrlResolver() };
         document.LoadXml(xml);
         return document;
     }
 
-    // 11. TLS certificate validation switched off.
-    public static HttpClient TrustEveryone()
-    {
-        var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
-        return new HttpClient(handler);
-    }
-
-    // 12. Code-quality findings: an empty catch block hides errors, and the variable is never used.
+    // 8. Code-quality findings: an empty catch block hides errors, and the variable is never used.
     public static int ParseOrZero(string text)
     {
         int unused = 42;
@@ -110,5 +81,15 @@ public static class InsecureExamples
         {
         }
         return 0;
+    }
+}
+
+// 9. Cross-site scripting: a controller returns user input as HTML without encoding it.
+public class DemoPageController : ControllerBase
+{
+    [HttpGet("/demo/hello")]
+    public IActionResult Hello(string name)
+    {
+        return Content("<h1>Hello " + name + "</h1>", "text/html");
     }
 }
