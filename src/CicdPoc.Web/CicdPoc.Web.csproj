@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CicdPoc.Core\CicdPoc.Core.csproj" />
+    <!-- SECURITY DEMO: deliberately old Newtonsoft.Json with a published vulnerability (fixed in 13.0.1). -->
+    <PackageReference Include="Newtonsoft.Json" Version="12.0.1" />
   </ItemGroup>
 
   <ItemGroup>

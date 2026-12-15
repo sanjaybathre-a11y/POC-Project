@@ -8,7 +8,8 @@ on:
   pull_request:
     branches: [develop]
   push:
-    branches: [develop]
+    # SECURITY DEMO: also analyse the demo branch on push, so its findings appear under the Security tab's branch filter.
+    branches: [develop, feature/113-security-demo-findings]
   schedule:
     - cron: "27 3 * * 1"
 
@@ -27,6 +28,8 @@ jobs:
         with:
           languages: csharp
           build-mode: none
+          # SECURITY DEMO: the widest standard query set (security plus code quality), so the demo shows more findings.
+          queries: security-and-quality
 
       - uses: github/codeql-action/analyze@v3
         with:
