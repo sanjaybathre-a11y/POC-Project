@@ -174,4 +174,14 @@ jobs:
             exit 1
           fi
 
+      - name: Versioned-artifact record is written and refuses missing arguments
+        run: |
+          out="$(mktemp -d)"
+          GITHUB_STEP_SUMMARY=/dev/null bash scripts/write-version-manifest.sh 1.0.9 ghcr.io/example/app sha256:0000 "$out"
+          jq -e '.version == "1.0.9" and .reference == "ghcr.io/example/app@sha256:0000" and .built_once == true' "$out/artifact-1.0.9.json"
+          if bash scripts/write-version-manifest.sh 1.0.9 ghcr.io/example/app >/dev/null 2>&1; then
+            echo "::error::The version record script accepted a call without the digest"
+            exit 1
+          fi
+
   # CodeQL (static analysis) runs from codeql.yml on the same pull request.

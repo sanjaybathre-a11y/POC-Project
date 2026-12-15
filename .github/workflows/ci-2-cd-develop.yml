@@ -1,5 +1,8 @@
 name: CI 2 + CD - develop
 
+# The run title shows the version it publishes, e.g. "CI 2 + CD: v1.0.9".
+run-name: "CI 2 + CD: v1.0.${{ github.run_number }}"
+
 # Slide 7, steps 8-11.
 #   CI #2  runs on every merge to develop: build, FULL test suite, one versioned image, published to the registry.
 #   CD     promotes that one image (by digest) through DEV -> QA -> STAGING -> PROD. Nothing is rebuilt.
@@ -92,6 +95,9 @@ jobs:
       - name: Build and publish the versioned image (built once)
         id: push
         uses: docker/build-push-action@v6
+        env:
+          # Docker's own build record would show up in the Artifacts list as "<repo>.dockerbuild". It is not the versioned artifact.
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: .
           push: true
@@ -149,16 +155,21 @@ jobs:
           path: security-reports/
           if-no-files-found: warn
 
-      - name: Summary
-        run: |
-          {
-            echo "### CI 2 published"
-            echo "- Version: \`${{ steps.version.outputs.version }}\`"
-            echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- Image: \`${{ steps.version.outputs.image }}@${{ steps.push.outputs.digest }}\`"
-            echo ""
-            echo "This exact image is promoted through every environment."
-          } >> "$GITHUB_STEP_SUMMARY"
+      # The image lives in the container registry, which a run does not list under "Artifacts".
+      # This record is the visible receipt: version, commit, image, digest and the pull command.
+      - name: Write the versioned-artifact record
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IMAGE: ${{ steps.version.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: bash scripts/write-version-manifest.sh "$VERSION" "$IMAGE" "$DIGEST" version-record
+
+      - name: Attach the versioned-artifact record to the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: versioned-artifact-${{ steps.version.outputs.version }}
+          path: version-record/
+          if-no-files-found: error
 
   # ------------------------------------------------------------------- CD
   cd-dev:
