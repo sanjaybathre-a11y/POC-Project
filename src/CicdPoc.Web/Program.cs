@@ -40,9 +40,23 @@ app.MapGet("/api/version", (BuildInfo info) => info);
 // Reports only whether secrets are configured (true/false). It never returns the values.
 app.MapGet("/api/config/status", (IConfiguration configuration, IOptions<OktaSettings> okta) =>
     ConfigStatus.From(configuration.GetConnectionString("Postgres"), okta.Value));
+// Priority arrives as text (Low, Normal, High). Unknown values are rejected with a 400, not a server error.
+static bool TryParsePriority(string? text, out TaskPriority priority) =>
+    Enum.TryParse(text, ignoreCase: true, out priority) && Enum.IsDefined(priority);
+
 app.MapGet("/api/tasks", (string? q, string? priority, bool? done, TaskService tasks) =>
 {
-    TaskPriority? parsed = priority is null ? null : Enum.Parse<TaskPriority>(priority, ignoreCase: true);
+    TaskPriority? parsed = null;
+    if (priority is not null)
+    {
+        if (!TryParsePriority(priority, out var value))
+        {
+            return Results.BadRequest(new { error = $"Unknown priority '{priority}'. Use Low, Normal or High." });
+        }
+
+        parsed = value;
+    }
+
     return Results.Ok(tasks.Find(q, parsed, done));
 });
 // Tasks that are past their due date and not done yet.
@@ -58,9 +72,12 @@ app.MapPost("/api/tasks", (CreateTaskRequest request, TaskService tasks) =>
 {
     try
     {
-        var priority = request.Priority is null
-            ? TaskPriority.Normal
-            : Enum.Parse<TaskPriority>(request.Priority, ignoreCase: true);
+        var priority = TaskPriority.Normal;
+        if (request.Priority is not null && !TryParsePriority(request.Priority, out priority))
+        {
+            return Results.BadRequest(new { error = $"Unknown priority '{request.Priority}'. Use Low, Normal or High." });
+        }
+
         var created = tasks.Add(request.Title, request.DueDate, priority);
         return Results.Created($"/api/tasks/{created.Id}", created);
     }
@@ -71,7 +88,11 @@ app.MapPost("/api/tasks", (CreateTaskRequest request, TaskService tasks) =>
 });
 app.MapPut("/api/tasks/{id:int}/schedule", (int id, RescheduleTaskRequest request, TaskService tasks) =>
 {
-    var priority = Enum.Parse<TaskPriority>(request.Priority, ignoreCase: true);
+    if (!TryParsePriority(request.Priority, out var priority))
+    {
+        return Results.BadRequest(new { error = $"Unknown priority '{request.Priority}'. Use Low, Normal or High." });
+    }
+
     return tasks.Reschedule(id, request.DueDate, priority) ? Results.NoContent() : Results.NotFound();
 });
 app.MapPost("/api/tasks/{id:int}/complete", (int id, TaskService tasks) =>

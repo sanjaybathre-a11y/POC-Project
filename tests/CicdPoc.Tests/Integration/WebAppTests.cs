@@ -118,4 +118,20 @@ public class WebAppTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.NotNull(found);
         Assert.Contains(found!, t => t.Title == "Quarterly report");
     }
+
+    [Fact]
+    public async Task PostTask_WithUnknownPriority_ReturnsBadRequest()
+    {
+        var response = await _client.PostAsJsonAsync("/api/tasks", new { title = "Bad priority", priority = "Urgent" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListTasks_WithUnknownPriorityFilter_ReturnsBadRequest()
+    {
+        var response = await _client.GetAsync("/api/tasks?priority=Urgent");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
