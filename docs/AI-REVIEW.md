@@ -1,0 +1,27 @@
+# AI review (advisory)
+
+An AI reviewer (Claude) comments on every pull request into `develop`, **before** the human reviewers (slide 7, step 6).
+
+| | |
+|---|---|
+| Workflow | `.github/workflows/ai-review.yml` (job **AI review (advisory)**) |
+| Can approve or block a merge? | **No.** It is not a required check. Humans approve; the required checks decide. |
+| Runs on | PRs into `develop` that are not drafts, not from Dependabot, not from forks, and change more than docs |
+| Review format | One short comment: a verdict line, then at most 5 findings, each with **what**, **Why**, **Impact**, **Fix** |
+| Permissions | `contents: read`, `pull-requests: write`, `issues: write`, `id-token: write` |
+
+## Turn it on
+
+1. Install the Claude GitHub app on the repository (repository admin).
+2. Add the repository secret `ANTHROPIC_API_KEY` (Settings, Secrets and variables, Actions).
+3. Open or update a pull request. The review appears as one comment, updated on each push.
+
+## Mock mode (no key yet)
+
+With no `ANTHROPIC_API_KEY` secret the workflow uses a fake default (`mock-anthropic-api-key-not-real`), reviews nothing, and posts one placeholder comment that shows the format. This mirrors the mocked Key Vault and Azure parts.
+
+## Notes
+
+- The Claude app checks that the workflow file on the default branch (`main`) matches the pull request's copy. `main` receives this file when the first pipeline run after the merge promotes `develop`, so live reviews start after that.
+- Treat AI comments as suggestions. A wrong or noisy comment can be ignored.
+- The model reads the diff only, and nothing is sent anywhere else.
