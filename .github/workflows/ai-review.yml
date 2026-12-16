@@ -4,7 +4,7 @@ name: AI review
 # It is ADVISORY ONLY: it is not a required check, it cannot approve, and it cannot block or merge anything.
 # Humans approve; the required checks (PR hygiene, Build and tests, Quality and security scans) decide.
 #
-# Needs the repository secret ANTHROPIC_API_KEY and the Claude GitHub app on the repository.
+# Needs the repository secret ANTHROPIC_API_KEY (issued by the team's AI gateway) and the Claude GitHub app.
 # Without the key it runs in MOCK mode (like the mocked Azure parts): it posts one placeholder comment.
 
 on:
@@ -66,10 +66,16 @@ jobs:
         # An advisory step must never fail the pull request.
         continue-on-error: true
         uses: anthropics/claude-code-action@v1
+        env:
+          # The key is issued by the team's AI gateway, not by Anthropic directly, so Claude Code must call the
+          # gateway. Override with the repository variable ANTHROPIC_BASE_URL if the address changes.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || 'https://gateway.creatingwow.in' }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           use_sticky_comment: true
+          # Model names must be ones the gateway allows. Override with the repository variable AI_REVIEW_MODEL.
           claude_args: |
+            --model ${{ vars.AI_REVIEW_MODEL || 'claude-sonnet-5-5' }}
             --allowedTools "Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Read,Grep,Glob"
           prompt: |
             REPO: ${{ github.repository }}

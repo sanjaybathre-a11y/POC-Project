@@ -16,6 +16,16 @@ An AI reviewer (Claude) comments on every pull request into `develop`, **before*
 2. Add the repository secret `ANTHROPIC_API_KEY` (Settings, Secrets and variables, Actions).
 3. Open or update a pull request. The review appears as one comment, updated on each push.
 
+## AI gateway
+
+The key comes from the team's AI gateway, so Claude Code is pointed at it with `ANTHROPIC_BASE_URL` (default `https://gateway.creatingwow.in`).
+Two optional repository variables (Settings, Secrets and variables, Actions, **Variables** tab) change the defaults without editing code:
+
+| Variable | Default | Use |
+|---|---|---|
+| `ANTHROPIC_BASE_URL` | `https://gateway.creatingwow.in` | Gateway address |
+| `AI_REVIEW_MODEL` | `claude-sonnet-5-5` | Model name; must be one the gateway allows |
+
 ## Mock mode (no key yet)
 
 With no `ANTHROPIC_API_KEY` secret the workflow uses a fake default (`mock-anthropic-api-key-not-real`), reviews nothing, and posts one placeholder comment that shows the format. This mirrors the mocked Key Vault and Azure parts.
