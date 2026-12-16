@@ -17,10 +17,10 @@ ${MARKER}
 
 No \`ANTHROPIC_API_KEY\` is configured, so **nothing was reviewed**. Add the key as a repository secret and this comment is replaced by a short review in this format (example only):
 
-> **[Medium] \`src/Example.cs:42\`: what is wrong**
-> Why: the reason it is a problem
-> Impact: what can go wrong, and for whom
-> Fix: one-line suggestion
+> **[Medium] Bug** \`src/Example.cs:42\`: what is wrong
+> **Why:** the reason it is a problem
+> **Impact:** what can go wrong, and for whom
+> **Fix:** one-line suggestion
 
 The AI review never approves or blocks a merge. Human approvals and the required checks decide.
 BODY

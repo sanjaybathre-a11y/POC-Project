@@ -101,10 +101,12 @@ jobs:
             Keep it SHORT. The reader is busy:
             - ONE comment only, posted with `gh pr comment`.
             - At most 5 findings, most important first. Under about 200 words in total.
-            - Start with one line: the verdict (for example "2 issues worth fixing" or "No significant issues found").
-            - Each finding is at most 3 lines, in exactly this form:
-              **[High|Medium|Low] `path:line`: what is wrong**
-              Why: the reason it is a problem.
-              Impact: what can go wrong, and for whom.
-              Fix: one-line suggestion.
+            - Start with one bold line: the verdict (for example "**2 issues worth fixing**" or "**No significant issues found**").
+            - Each finding is at most 4 lines, in exactly this form (the labels are bold, and the category is one of:
+              Security, Bug, Concurrency, Performance, Reliability, Testing, Pipeline, Maintainability):
+              **[High|Medium|Low] Category** `path:line`: what is wrong
+              **Why:** the reason it is a problem.
+              **Impact:** what can go wrong, and for whom.
+              **Fix:** one-line suggestion.
+            - Pick the single best-fitting category for each finding. Do not invent new categories.
             - If there is nothing important, say only: "No significant issues found."
