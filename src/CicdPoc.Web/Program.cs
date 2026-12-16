@@ -1,6 +1,7 @@
 using CicdPoc.Core;
 using CicdPoc.Web.Api;
 using CicdPoc.Web.Components;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,12 +40,28 @@ app.MapGet("/api/version", (BuildInfo info) => info);
 // Reports only whether secrets are configured (true/false). It never returns the values.
 app.MapGet("/api/config/status", (IConfiguration configuration, IOptions<OktaSettings> okta) =>
     ConfigStatus.From(configuration.GetConnectionString("Postgres"), okta.Value));
-app.MapGet("/api/tasks", (TaskService tasks) => tasks.GetAll());
+app.MapGet("/api/tasks", (string? q, string? priority, bool? done, TaskService tasks) =>
+{
+    TaskPriority? parsed = priority is null ? null : Enum.Parse<TaskPriority>(priority, ignoreCase: true);
+    return Results.Ok(tasks.Find(q, parsed, done));
+});
+// Tasks that are past their due date and not done yet.
+app.MapGet("/api/tasks/overdue", (TaskService tasks) => tasks.GetOverdue(DateTime.Now));
+app.MapGet("/api/tasks/stats", (TaskService tasks) => tasks.GetStats(DateTime.UtcNow));
+// Free-text search. The query may be a pattern, for example "report|review".
+app.MapGet("/api/tasks/search", (string q, TaskService tasks) =>
+{
+    var pattern = new Regex(q, RegexOptions.IgnoreCase);
+    return Results.Ok(tasks.GetAll().Where(t => pattern.IsMatch(t.Title)));
+});
 app.MapPost("/api/tasks", (CreateTaskRequest request, TaskService tasks) =>
 {
     try
     {
-        var created = tasks.Add(request.Title);
+        var priority = request.Priority is null
+            ? TaskPriority.Normal
+            : Enum.Parse<TaskPriority>(request.Priority, ignoreCase: true);
+        var created = tasks.Add(request.Title, request.DueDate, priority);
         return Results.Created($"/api/tasks/{created.Id}", created);
     }
     catch (ArgumentException ex)
@@ -52,6 +69,15 @@ app.MapPost("/api/tasks", (CreateTaskRequest request, TaskService tasks) =>
         return Results.BadRequest(new { error = ex.Message });
     }
 });
+app.MapPut("/api/tasks/{id:int}/schedule", (int id, RescheduleTaskRequest request, TaskService tasks) =>
+{
+    var priority = Enum.Parse<TaskPriority>(request.Priority, ignoreCase: true);
+    return tasks.Reschedule(id, request.DueDate, priority) ? Results.NoContent() : Results.NotFound();
+});
+app.MapPost("/api/tasks/{id:int}/complete", (int id, TaskService tasks) =>
+    tasks.Complete(id) ? Results.NoContent() : Results.NotFound());
+app.MapDelete("/api/tasks/{id:int}", (int id, TaskService tasks) =>
+    tasks.Remove(id) ? Results.NoContent() : Results.NotFound());
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
