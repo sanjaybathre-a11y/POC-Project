@@ -184,4 +184,11 @@ jobs:
             exit 1
           fi
 
+      - name: AI review mock script refuses missing arguments
+        run: |
+          if bash scripts/ai-review-mock.sh >/dev/null 2>&1; then
+            echo "::error::The AI review mock script accepted a call without arguments"
+            exit 1
+          fi
+
   # CodeQL (static analysis) runs from codeql.yml on the same pull request.
