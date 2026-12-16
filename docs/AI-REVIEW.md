@@ -18,7 +18,7 @@ An AI reviewer (Claude) comments on every pull request into `develop`, **before*
 
 ## AI gateway
 
-The key comes from the team's AI gateway, so Claude Code is pointed at it with `ANTHROPIC_BASE_URL` (default `https://gateway.creatingwow.in`).
+The token comes from the team's AI gateway, so Claude Code is pointed at it with `ANTHROPIC_BASE_URL` (default `https://gateway.creatingwow.in`) and sends the token as `ANTHROPIC_AUTH_TOKEN`. The repository secret is still called `ANTHROPIC_API_KEY` and holds the gateway token. Allowed models: `claude-sonnet-5-5` (review) and `claude-haiku-5-5` (background calls).
 Two optional repository variables (Settings, Secrets and variables, Actions, **Variables** tab) change the defaults without editing code:
 
 | Variable | Default | Use |
