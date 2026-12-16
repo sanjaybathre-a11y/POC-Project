@@ -13,16 +13,21 @@ MARKER="<!-- ai-review-bot -->"
 
 body="$(cat <<BODY
 ${MARKER}
-### AI review (advisory): mock mode
+## 🤖 AI Review · Advisory
+**Mock mode: nothing was reviewed** · no \`ANTHROPIC_API_KEY\` is configured
 
-No \`ANTHROPIC_API_KEY\` is configured, so **nothing was reviewed**. Add the key as a repository secret and this comment is replaced by a short review in this format (example only):
+---
 
-> **[Medium] \`src/Example.cs:42\`: what is wrong**
-> Why: the reason it is a problem
-> Impact: what can go wrong, and for whom
-> Fix: one-line suggestion
+Add the key as a repository secret and this comment is replaced by a short review in this layout (example only):
 
-The AI review never approves or blocks a merge. Human approvals and the required checks decide.
+#### 🟠 Medium · Bug
+**\`src/Example.cs:42\`**: what is wrong, in one short sentence
+- **Why:** the reason it is a problem.
+- **Impact:** what can go wrong, and for whom.
+- **Fix:** one-line suggestion.
+
+---
+<sub>Advisory only: it does not approve or block a merge. Human approvals and the required checks decide.</sub>
 BODY
 )"
 

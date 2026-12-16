@@ -101,10 +101,26 @@ jobs:
             Keep it SHORT. The reader is busy:
             - ONE comment only, posted with `gh pr comment`.
             - At most 5 findings, most important first. Under about 200 words in total.
-            - Start with one line: the verdict (for example "2 issues worth fixing" or "No significant issues found").
-            - Each finding is at most 3 lines, in exactly this form:
-              **[High|Medium|Low] `path:line`: what is wrong**
-              Why: the reason it is a problem.
-              Impact: what can go wrong, and for whom.
-              Fix: one-line suggestion.
-            - If there is nothing important, say only: "No significant issues found."
+            - Pick the single best-fitting category for each finding, from exactly this list: Security, Bug, Concurrency,
+              Performance, Reliability, Testing, Pipeline, Maintainability. Do not invent new categories.
+            - Severity dots: High = 🔴, Medium = 🟠, Low = 🟡.
+
+            Write the comment in exactly this Markdown layout (it is shown on GitHub):
+
+            ## 🤖 AI Review · Advisory
+            **<verdict, e.g. 2 issues worth fixing>** · 🔴 <n> High · 🟠 <n> Medium · 🟡 <n> Low   (leave out a severity that has none)
+
+            ---
+
+            #### 🔴 High · Security
+            **`path:line`**: what is wrong, in one short sentence
+            - **Why:** the reason it is a problem.
+            - **Impact:** what can go wrong, and for whom.
+            - **Fix:** one-line suggestion.
+
+            (repeat the heading, location line and three bullets for each finding, with a blank line between findings)
+
+            ---
+            <sub>Advisory only: it does not approve or block a merge. AI-generated, so check before acting.</sub>
+
+            If there is nothing important, write only the heading, then "✅ **No significant issues found**", then the footer.
