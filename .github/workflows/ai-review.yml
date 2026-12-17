@@ -124,3 +124,11 @@ jobs:
             <sub>Advisory only: it does not approve or block a merge. AI-generated, so check before acting.</sub>
 
             If there is nothing important, write only the heading, then "✅ **No significant issues found**", then the footer.
+
+      - name: Keep only the latest AI review comment
+        # Runs even if the review step failed. Housekeeping must never fail the pull request.
+        if: always() && steps.mode.outputs.mode == 'live'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ai-review-dedupe.sh "${{ github.repository }}" "${{ github.event.pull_request.number }}"
