@@ -33,5 +33,6 @@ With no `ANTHROPIC_API_KEY` secret the workflow uses a fake default (`mock-anthr
 ## Notes
 
 - The Claude app checks that the workflow file on the default branch (`main`) matches the pull request's copy. `main` receives this file when the first pipeline run after the merge promotes `develop`, so live reviews start after that.
+- **One comment only.** The reviewer posts a fresh comment on every run, so `scripts/ai-review-dedupe.sh` runs afterwards and deletes the older ones (and the mock-mode placeholder). The newest review stays.
 - Treat AI comments as suggestions. A wrong or noisy comment can be ignored.
 - The model reads the diff only, and nothing is sent anywhere else.
