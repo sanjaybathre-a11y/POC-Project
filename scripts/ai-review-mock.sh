@@ -15,7 +15,6 @@ body="$(cat <<BODY
 ${MARKER}
 ## 🤖 AI Review · Advisory
 **Mock mode: nothing was reviewed** · no \`ANTHROPIC_API_KEY\` is configured
-🔎 *Scan type: AI review of this pull request's changes. It is not a CodeQL scan, so findings are not listed in the Security tab. CodeQL, dependency and secret scan results are reported separately under [Security and quality](https://github.com/${REPO}/security).*
 
 ---
 
