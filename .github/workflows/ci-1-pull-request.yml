@@ -184,6 +184,13 @@ jobs:
             exit 1
           fi
 
+      - name: AI review dedupe script refuses missing arguments
+        run: |
+          if bash scripts/ai-review-dedupe.sh >/dev/null 2>&1; then
+            echo "::error::The AI review dedupe script accepted a call without arguments"
+            exit 1
+          fi
+
       - name: AI review mock script refuses missing arguments
         run: |
           if bash scripts/ai-review-mock.sh >/dev/null 2>&1; then
