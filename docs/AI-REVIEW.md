@@ -10,6 +10,17 @@ An AI reviewer (Claude) comments on every pull request into `develop`, **before*
 | Review format | One short comment: a verdict line, then at most 5 findings, each with **what**, **Why**, **Impact**, **Fix** |
 | Permissions | `contents: read`, `pull-requests: write`, `issues: write`, `id-token: write` |
 
+## How it differs from the Security tab scans
+
+| | AI review | CodeQL (and Dependabot, secret scanning) |
+|---|---|---|
+| What it is | An AI reads this PR's changes and gives its opinion | Rule-based scanners that match known vulnerability patterns |
+| Where results appear | One comment on the pull request | Security and quality tab (Code scanning, Dependabot, Secret scanning) and the PR checks |
+| Repeatable? | Mostly, but wording and findings can vary between runs | Yes, same code gives the same alerts |
+| Can block a merge? | No | CodeQL can fail its check; the package scan is a required check |
+
+A finding labelled "Security" in the AI review is the AI's judgment. It will not appear in the Security tab unless CodeQL also detects it. Every AI review comment says so in its 🔎 scan-type line.
+
 ## Turn it on
 
 1. Install the Claude GitHub app on the repository (repository admin).
