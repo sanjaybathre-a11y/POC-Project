@@ -74,4 +74,64 @@ public class WebAppTests : IClassFixture<WebApplicationFactory<Program>>
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    [Fact]
+    public async Task PostTask_WithDueDateAndPriority_ReturnsThemInTheList()
+    {
+        var due = new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+        var created = await _client.PostAsJsonAsync("/api/tasks",
+            new { title = "Scheduled task", dueDate = due, priority = "High" });
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var item = await created.Content.ReadFromJsonAsync<TaskItem>();
+        Assert.NotNull(item);
+        Assert.Equal(TaskPriority.High, item!.Priority);
+        Assert.Equal(due, item.DueDate);
+    }
+
+    [Fact]
+    public async Task Stats_ReturnsCounts()
+    {
+        await _client.PostAsJsonAsync("/api/tasks", new { title = "Counted" });
+
+        var stats = await _client.GetFromJsonAsync<TaskStats>("/api/tasks/stats");
+
+        Assert.NotNull(stats);
+        Assert.True(stats!.Total >= 1);
+    }
+
+    [Fact]
+    public async Task CompleteAndDelete_ReturnNotFoundForUnknownId()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.PostAsync("/api/tasks/99999/complete", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync("/api/tasks/99999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Search_FindsMatchingTitle()
+    {
+        await _client.PostAsJsonAsync("/api/tasks", new { title = "Quarterly report" });
+
+        var found = await _client.GetFromJsonAsync<List<TaskItem>>("/api/tasks/search?q=quarterly");
+
+        Assert.NotNull(found);
+        Assert.Contains(found!, t => t.Title == "Quarterly report");
+    }
+
+    [Fact]
+    public async Task PostTask_WithUnknownPriority_ReturnsBadRequest()
+    {
+        var response = await _client.PostAsJsonAsync("/api/tasks", new { title = "Bad priority", priority = "Urgent" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListTasks_WithUnknownPriorityFilter_ReturnsBadRequest()
+    {
+        var response = await _client.GetAsync("/api/tasks?priority=Urgent");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

@@ -22,7 +22,10 @@ public sealed class TaskService
     }
 
     /// <summary>Adds a task. Throws <see cref="ArgumentException"/> for an empty or too-long title.</summary>
-    public TaskItem Add(string? title)
+    public TaskItem Add(string? title) => Add(title, null, TaskPriority.Normal);
+
+    /// <summary>Adds a task with an optional due date (UTC) and a priority.</summary>
+    public TaskItem Add(string? title, DateTime? dueDateUtc, TaskPriority priority)
     {
         var trimmed = title?.Trim();
         if (string.IsNullOrEmpty(trimmed))
@@ -37,7 +40,7 @@ public sealed class TaskService
 
         lock (_gate)
         {
-            var item = new TaskItem(_nextId++, trimmed, IsDone: false);
+            var item = new TaskItem(_nextId++, trimmed, IsDone: false, dueDateUtc, priority);
             _items.Add(item);
             return item;
         }
@@ -65,6 +68,61 @@ public sealed class TaskService
         lock (_gate)
         {
             return _items.RemoveAll(t => t.Id == id) > 0;
+        }
+    }
+
+    /// <summary>Returns open tasks whose due date is before <paramref name="now"/>, most overdue first.</summary>
+    public IReadOnlyList<TaskItem> GetOverdue(DateTime now)
+    {
+        lock (_gate)
+        {
+            return _items
+                .Where(t => !t.IsDone && t.DueDate is not null && t.DueDate < now)
+                .OrderBy(t => t.DueDate)
+                .ToList();
+        }
+    }
+
+    /// <summary>Filters tasks. Every argument is optional; the title match ignores case.</summary>
+    public IReadOnlyList<TaskItem> Find(string? text, TaskPriority? priority, bool? isDone)
+    {
+        lock (_gate)
+        {
+            return _items
+                .Where(t => string.IsNullOrEmpty(text) || t.Title.Contains(text, StringComparison.OrdinalIgnoreCase))
+                .Where(t => priority is null || t.Priority == priority)
+                .Where(t => isDone is null || t.IsDone == isDone)
+                .OrderByDescending(t => t.Priority)
+                .ThenBy(t => t.Id)
+                .ToList();
+        }
+    }
+
+    /// <summary>Changes the due date and priority of a task. Returns false if the id is unknown.</summary>
+    public bool Reschedule(int id, DateTime? dueDateUtc, TaskPriority priority)
+    {
+        var index = _items.FindIndex(t => t.Id == id);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        _items[index] = _items[index] with { DueDate = dueDateUtc, Priority = priority };
+        return true;
+    }
+
+    /// <summary>Summary counts for the dashboard.</summary>
+    public TaskStats GetStats(DateTime now)
+    {
+        lock (_gate)
+        {
+            var done = _items.Count(t => t.IsDone);
+            return new TaskStats(
+                Total: _items.Count,
+                Done: done,
+                Open: _items.Count - done,
+                Overdue: _items.Count(t => !t.IsDone && t.DueDate is not null && t.DueDate < now),
+                HighPriorityOpen: _items.Count(t => !t.IsDone && t.Priority == TaskPriority.High));
         }
     }
 }
