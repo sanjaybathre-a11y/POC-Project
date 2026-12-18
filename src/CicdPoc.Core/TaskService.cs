@@ -6,7 +6,7 @@ namespace CicdPoc.Core;
 /// </summary>
 public sealed class TaskService
 {
-    public const int MaxTitleLength = 100;
+    public const int MaxTitleLength = 120;
 
     private readonly object _gate = new();
     private readonly List<TaskItem> _items = new();
