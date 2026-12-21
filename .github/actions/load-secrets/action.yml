@@ -62,7 +62,7 @@ runs:
 
     - name: Azure login (OIDC, no stored credentials)
       if: steps.source.outputs.source == 'keyvault'
-      uses: azure/login@v2
+      uses: azure/login@v3
       with:
         client-id: ${{ inputs.azure-client-id }}
         tenant-id: ${{ inputs.azure-tenant-id }}
